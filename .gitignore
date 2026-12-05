@@ -221,3 +221,30 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==========================
+# CK05 Generated Dataset
+# ==========================
+
+/data/raw/cam_bien_raw.csv
+/data/processed/*.csv
+/data/labels/*.csv
+/data/stress_test/*.csv
+
+# Downloaded packages
+/CK05_Dataset_Source/
+/CK05_Dataset_Source.zip
+/CK05_Dataset_V1.0.zip
+
+# Python environment
+.venv/
+__pycache__/
+.env
+
+# Database
+*.db
+*.sqlite3
+
+# ML Models
+models/*.pkl
+models/*.joblib

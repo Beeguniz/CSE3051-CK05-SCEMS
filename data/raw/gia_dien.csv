@@ -1,0 +1,8 @@
+tariff_id,customer_type,voltage_band,min_kwh_inclusive,max_kwh_exclusive,price_vnd_kwh,effective_from,vat_included,usage
+EDU_LV,education,<=1kV,0,,2030,2026-11-01,0,default_current_price_scenario
+EDU_MV,education,>1kV,0,,1901,2026-11-01,0,alternative_current_price_scenario
+RES_1,residential,any,0,100,1901,2026-11-01,0,reference_only
+RES_2,residential,any,100,200,2289,2026-11-01,0,reference_only
+RES_3,residential,any,200,400,2894,2026-11-01,0,reference_only
+RES_4,residential,any,400,700,3456,2026-11-01,0,reference_only
+RES_5,residential,any,700,,3844,2026-11-01,0,reference_only
