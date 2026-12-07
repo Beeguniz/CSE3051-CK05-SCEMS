@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img" aria-labelledby="title desc">
+  <title id="title">SCEMS — Smart Campus Energy Management System</title>
+  <desc id="desc">Poster prototype giới thiệu phạm vi dữ liệu mô phỏng và các màn hình frontend, ghi rõ chưa tích hợp backend hay AI.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#103c2d"/><stop offset="1" stop-color="#1e7551"/></linearGradient><pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.5" fill="#d4e6d8" opacity=".18"/></pattern></defs>
+  <rect width="1080" height="1350" fill="#f5f7f3"/><rect width="1080" height="650" fill="url(#bg)"/><rect width="1080" height="650" fill="url(#dots)"/>
+  <circle cx="897" cy="242" r="183" fill="none" stroke="#c9e2d0" stroke-width="2" opacity=".22"/><circle cx="897" cy="242" r="135" fill="none" stroke="#c9e2d0" stroke-width="2" opacity=".22"/>
+  <path d="M780 382V247l69-53 66 53v135M922 382V210l77-59 75 59v172" fill="none" stroke="#d7ebdc" stroke-width="8" stroke-linejoin="round" opacity=".72"/><path d="M806 273h20v26h-20zm56 0h20v26h-20zm90 0h20v26h-20zm55 0h20v26h-20z" fill="#d7ebdc" opacity=".72"/>
+  <rect x="72" y="66" width="46" height="46" rx="13" fill="#e7f2e9"/><text x="95" y="99" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="27" fill="#176b4b">S</text>
+  <text x="134" y="92" font-family="Arial,sans-serif" font-weight="700" font-size="21" letter-spacing="3" fill="#f5faf6">SCEMS</text><text x="134" y="111" font-family="Arial,sans-serif" font-size="9" letter-spacing="2.3" fill="#c3ddca">SMART CAMPUS ENERGY</text>
+  <text x="72" y="220" font-family="Arial,sans-serif" font-weight="700" font-size="15" letter-spacing="4" fill="#a6d5b5">CSE3051 · CK05</text>
+  <text x="72" y="305" font-family="Arial,sans-serif" font-weight="700" font-size="58" letter-spacing="-2" fill="#fff">SMART CAMPUS</text><text x="72" y="376" font-family="Arial,sans-serif" font-weight="700" font-size="58" letter-spacing="-2" fill="#fff">ENERGY</text><text x="72" y="447" font-family="Arial,sans-serif" font-weight="700" font-size="58" letter-spacing="-2" fill="#fff">MANAGEMENT</text>
+  <text x="74" y="497" font-family="Arial,sans-serif" font-size="20" fill="#d9e9dd">Giao diện giám sát năng lượng campus</text>
+  <rect x="72" y="545" width="482" height="49" rx="9" fill="#fff" opacity=".12" stroke="#fff" stroke-opacity=".22"/><circle cx="97" cy="569" r="6" fill="#efbd72"/><text x="115" y="575" font-family="Arial,sans-serif" font-weight="600" font-size="15" fill="#f6faf7">FRONTEND PROTOTYPE · CHƯA KẾT NỐI API</text>
+  <text x="72" y="727" font-family="Arial,sans-serif" font-weight="700" font-size="16" letter-spacing="3" fill="#7c8a80">DATASET V1.0 · DỮ LIỆU MÔ PHỎNG</text>
+  <g font-family="Arial,sans-serif" fill="#17382a"><text x="72" y="818" font-weight="700" font-size="52">3</text><text x="72" y="850" font-size="17" fill="#758279">tòa nhà</text><text x="350" y="818" font-weight="700" font-size="52">30</text><text x="350" y="850" font-size="17" fill="#758279">phòng học</text><text x="680" y="818" font-weight="700" font-size="52">8 tuần</text><text x="680" y="850" font-size="17" fill="#758279">chu kỳ 5 phút</text></g>
+  <path d="M72 890h936" stroke="#dce4dc" stroke-width="2"/>
+  <g font-family="Arial,sans-serif"><text x="72" y="950" font-weight="700" font-size="22" fill="#1b3427">MỘT GIAO DIỆN, CÁC LUỒNG GIÁM SÁT</text>
+  <text x="72" y="1005" font-size="17" fill="#52645a">01</text><text x="119" y="1005" font-size="17" fill="#293b30">Tổng quan · Tòa nhà · Phòng học</text>
+  <text x="72" y="1052" font-size="17" fill="#52645a">02</text><text x="119" y="1052" font-size="17" fill="#293b30">Chuỗi năng lượng · Cảnh báo</text>
+  <text x="72" y="1099" font-size="17" fill="#52645a">03</text><text x="119" y="1099" font-size="17" fill="#293b30">AI Assistant · Báo cáo tuần · ROI</text></g>
+  <rect x="72" y="1147" width="936" height="108" rx="12" fill="#f4eddf"/><circle cx="101" cy="1182" r="8" fill="#d9944b"/><text x="122" y="1187" font-family="Arial,sans-serif" font-weight="700" font-size="15" fill="#6d593c">TRẠNG THÁI MINH BẠCH</text>
+  <text x="96" y="1221" font-family="Arial,sans-serif" font-size="14" fill="#756a58">Chưa có chuỗi sensor, kết quả detection, RAG hay ROI thực tế được xác nhận.</text>
+  <text x="72" y="1304" font-family="Arial,sans-serif" font-size="12" fill="#8c9890">Thông số thiết bị/sức chứa là giả định dataset · Nguồn: docs/data_card.md · bản poster prototype</text>
+</svg>
