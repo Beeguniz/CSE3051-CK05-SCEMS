@@ -9,7 +9,7 @@ const query = () => { const params = new URLSearchParams(); const from = $('from
 
 function showError(error) { $('error').textContent = `Không thể tải dữ liệu: ${error.message}`; $('error').classList.remove('hidden'); }
 function renderBuildings(rows) {
-  $('buildings').innerHTML = rows.length ? `<table><thead><tr><th>Tòa nhà</th><th>Phòng</th><th>Điện năng</th></tr></thead><tbody>${rows.map(row => `<tr><td><b>${row.building_name}</b><br><small>${row.building_id}</small></td><td>${row.total_rooms}</td><td>${number(row.total_energy_kwh)} kWh</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Chưa có dữ liệu năng lượng.</p>';
+  $('buildings').innerHTML = rows.length ? `<table><thead><tr><th>Tòa nhà</th><th>Phòng đang theo dõi</th><th>Điện năng</th></tr></thead><tbody>${rows.map(row => `<tr><td><b>${row.building_name}</b><br><small>${row.building_id}</small></td><td>${row.active_rooms ?? 0}</td><td>${number(row.total_energy_kwh)} kWh</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Chưa có dữ liệu năng lượng.</p>';
 }
 function renderWaste(summary) {
   const types = ['AC_WASTE','LIGHT_WASTE','AFTER_HOURS','POWER_SPIKE'];
