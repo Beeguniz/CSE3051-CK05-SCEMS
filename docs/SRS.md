@@ -268,3 +268,10 @@ hợp đồng thực tế.
 
 Tài liệu này là hợp đồng yêu cầu. Mọi thay đổi sau khi đóng băng tính năng phải
 được ghi trong PR, nêu lý do, ảnh hưởng và cập nhật ma trận truy vết.
+
+## Phụ lục A - M8 Agent dùng công cụ
+
+Agent chỉ được gọi tool trong allowlist. Read tool có thể chạy trực tiếp; write
+tool phải trả pending action và chỉ được thực thi sau xác nhận rõ ràng trong
+application code. Mọi lần gọi tool phải có log, giới hạn một tool mỗi request,
+từ chối tool/tham số lạ và không có quyền điều khiển thiết bị vật lý.

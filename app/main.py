@@ -26,6 +26,7 @@ from app.queries.waste_queries import (
 from app.reports import weekly_report
 from app import llm
 from app.automation.weekly_report import run_weekly_report
+from app.agent import run_tool
 
 
 app = FastAPI(
@@ -75,6 +76,12 @@ class AlertAssistantRequest(BaseModel):
 class WeeklyAutomationRequest(BaseModel):
     week_start: str = Field(min_length=1)
     building_id: str | None = None
+
+
+class AgentToolRequest(BaseModel):
+    tool: str = Field(min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    confirm: bool = False
 
 
 def _filters(start_time: str | None, end_time: str | None) -> dict[str, str | None]:
@@ -287,6 +294,14 @@ def assistant_alert_explanation(payload: AlertAssistantRequest) -> dict[str, Any
 def run_weekly_report_endpoint(payload: WeeklyAutomationRequest) -> dict[str, Any]:
     try:
         return run_weekly_report(payload.week_start, payload.building_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/agent/tool")
+def agent_tool_endpoint(payload: AgentToolRequest) -> dict[str, Any]:
+    try:
+        return run_tool(payload.tool, payload.arguments, confirm=payload.confirm)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

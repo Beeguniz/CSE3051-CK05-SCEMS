@@ -355,6 +355,19 @@ CREATE TABLE IF NOT EXISTS automation_runs (
 CREATE INDEX IF NOT EXISTS idx_automation_runs_job_status
 ON automation_runs(job_name, status, started_at);
 
+CREATE TABLE IF NOT EXISTS agent_tool_calls (
+    call_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tool_name TEXT NOT NULL,
+    arguments_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('EXECUTED', 'PENDING_CONFIRMATION', 'REJECTED', 'FAILED')),
+    confirmation_required INTEGER NOT NULL CHECK (confirmation_required IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    error_message TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_tool_calls_created
+ON agent_tool_calls(created_at, tool_name);
+
 -- ============================================================
 -- END OF SCEMS OPERATIONAL DATABASE SCHEMA V1.1
 -- ============================================================
