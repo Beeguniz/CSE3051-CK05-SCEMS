@@ -318,5 +318,43 @@ BEGIN
 END;
 
 -- ============================================================
+-- 8. WEEKLY REPORT AUTOMATION
+-- Idempotent report artifacts and run audit log
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS weekly_reports (
+    report_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_type TEXT NOT NULL CHECK (report_type = 'WEEKLY'),
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    building_id TEXT,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (report_type, period_start, building_id),
+    FOREIGN KEY (building_id)
+        REFERENCES buildings(building_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS automation_runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_name TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (status IN ('RUNNING', 'COMPLETED', 'FAILED')),
+    report_id INTEGER,
+    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TEXT,
+    error_message TEXT,
+    FOREIGN KEY (report_id)
+        REFERENCES weekly_reports(report_id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_runs_job_status
+ON automation_runs(job_name, status, started_at);
+
+-- ============================================================
 -- END OF SCEMS OPERATIONAL DATABASE SCHEMA V1.1
 -- ============================================================
