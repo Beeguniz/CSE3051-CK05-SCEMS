@@ -244,7 +244,8 @@ __pycache__/
 # Database
 *.db
 *.sqlite3
-
+/data/*.db
+/data/*.sqlite3
 # ML Models
 models/*.pkl
 models/*.joblib

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCEMS Dashboard</title>
+  <link rel="stylesheet" href="/dashboard/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">CSE3051 · CK05</p>
+        <h1>SCEMS Command Center</h1>
+        <p class="subtitle">Giám sát năng lượng và tiện nghi giảng đường</p>
+      </div>
+      <button id="refresh" class="button">↻ Làm mới</button>
+    </header>
+
+    <div id="error" class="error hidden"></div>
+
+    <section class="filters panel">
+      <label>Từ ngày <input id="from-date" type="date"></label>
+      <label>Đến ngày <input id="to-date" type="date"></label>
+      <label>Tòa nhà <select id="building-filter"><option value="">Tất cả tòa nhà</option></select></label>
+      <button id="apply-filters" class="button">Áp dụng bộ lọc</button>
+    </section>
+
+    <section class="kpis" aria-label="Chỉ số tổng quan">
+      <article class="kpi"><span>Tổng điện năng</span><strong id="energy">-</strong><small>kWh</small></article>
+      <article class="kpi"><span>Công suất trung bình</span><strong id="average">-</strong><small>kW</small></article>
+      <article class="kpi"><span>Công suất đỉnh</span><strong id="peak">-</strong><small>kW</small></article>
+      <article class="kpi"><span>Phòng được theo dõi</span><strong id="rooms">-</strong><small>phòng</small></article>
+    </section>
+
+    <section class="grid two-col">
+      <article class="panel chart-panel">
+        <div class="panel-head"><h2>Điện năng theo ngày</h2><span class="live">kWh</span></div>
+        <div id="daily-chart" class="chart"><p class="muted">Đang tải...</p></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>Năng lượng theo tòa nhà</h2><span class="live">LIVE API</span></div>
+        <div id="buildings" class="table-wrap"><p class="muted">Đang tải...</p></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>Occupancy</h2><span class="tag">MÔ PHỎNG</span></div>
+        <div class="occupancy"><strong id="utilization">-</strong><span>% sử dụng theo lịch</span></div>
+        <div class="progress"><span id="utilization-bar"></span></div>
+        <div class="stats"><span>Mẫu có lịch <b id="scheduled">-</b></span><span>Mẫu hợp lệ <b id="valid">-</b></span></div>
+      </article>
+    </section>
+
+    <section class="grid two-col">
+      <article class="panel">
+        <div class="panel-head"><h2>Sự kiện lãng phí</h2><span class="tag amber">RULE-BASED</span></div>
+        <div id="waste" class="event-list"><p class="muted">Đang tải...</p></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>Cảnh báo vận hành</h2><span class="tag red">ALERTS</span></div>
+        <div id="alerts" class="event-list"><p class="muted">Đang tải...</p></div>
+      </article>
+    </section>
+
+    <section class="panel report-panel">
+      <div class="panel-head"><h2>Báo cáo tuần</h2><span class="tag">READ-ONLY</span></div>
+      <p class="muted">Chọn ngày bắt đầu ở bộ lọc phía trên để tổng hợp một chu kỳ 7 ngày.</p>
+      <button id="weekly-report" class="button">Tạo báo cáo tuần</button>
+      <div id="report-result" class="report-result hidden"></div>
+    </section>
+
+    <footer>SCEMS API · Dữ liệu hiển thị lấy trực tiếp từ SQLite thông qua FastAPI</footer>
+  </main>
+  <script src="/dashboard/app.js"></script>
+</body>
+</html>
