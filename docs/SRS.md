@@ -140,7 +140,12 @@ Hệ thống phải tổng hợp báo cáo theo tuần gồm năng lượng, hi�
 cảnh báo và phạm vi tòa nhà nếu có. Chạy lại cùng đầu vào phải cho kết quả
 nhất quán; không được suy diễn tiết kiệm thực tế từ ground truth mô phỏng.
 
-**API:** `GET /api/reports/weekly?week_start=...&building_id=...`.
+**API:** `GET /api/reports/weekly?week_start=...&building_id=...` để đọc báo cáo
+và `POST /api/automation/weekly-report` để chạy job một lần an toàn.
+
+Job phải có idempotency key theo kỳ và phạm vi tòa nhà. Chạy lại một job đã
+`COMPLETED` chỉ trả báo cáo đã lưu, không tạo bản ghi mới. Job lỗi được ghi
+`FAILED` và có thể retry; job đang chạy không được chạy song song lần thứ hai.
 
 ### FR-08 - Chỉ số và biểu đồ
 
@@ -166,6 +171,8 @@ fallback xác định và vẫn giữ các lớp an toàn.
 
 Các thay đổi trạng thái cảnh báo, lần chạy báo cáo và lỗi quan trọng phải có
 thông tin đủ để truy vết: thời điểm, đối tượng, thao tác, kết quả và lỗi nếu có.
+Lịch sử job được lưu trong `automation_runs`; artifact báo cáo được lưu trong
+`weekly_reports`.
 
 ## 5. Yêu cầu phi chức năng
 

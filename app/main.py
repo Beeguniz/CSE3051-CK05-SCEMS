@@ -25,6 +25,7 @@ from app.queries.waste_queries import (
 )
 from app.reports import weekly_report
 from app import llm
+from app.automation.weekly_report import run_weekly_report
 
 
 app = FastAPI(
@@ -69,6 +70,11 @@ class WeeklyAssistantRequest(BaseModel):
 
 class AlertAssistantRequest(BaseModel):
     alert_id: int = Field(gt=0)
+
+
+class WeeklyAutomationRequest(BaseModel):
+    week_start: str = Field(min_length=1)
+    building_id: str | None = None
 
 
 def _filters(start_time: str | None, end_time: str | None) -> dict[str, str | None]:
@@ -275,6 +281,14 @@ def assistant_alert_explanation(payload: AlertAssistantRequest) -> dict[str, Any
         "Giải thích cảnh báo cho người vận hành",
         {"alert": alert, "is_simulated_data": True},
     )
+
+
+@app.post("/api/automation/weekly-report")
+def run_weekly_report_endpoint(payload: WeeklyAutomationRequest) -> dict[str, Any]:
+    try:
+        return run_weekly_report(payload.week_start, payload.building_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/alerts", status_code=201)

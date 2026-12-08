@@ -88,8 +88,19 @@ def check_database():
         print("Foreign keys enabled:", foreign_keys)
         print("Integrity check:", integrity)
 
+        required_tables = {
+            "buildings",
+            "rooms",
+            "schedules",
+            "sensor_readings",
+            "electricity_tariffs",
+            "alerts",
+            "weekly_reports",
+            "automation_runs",
+        }
+        actual_tables = {table["name"] for table in tables}
         return (
-            len(tables) == 6
+            required_tables.issubset(actual_tables)
             and foreign_keys == 1
             and integrity == "ok"
         )
