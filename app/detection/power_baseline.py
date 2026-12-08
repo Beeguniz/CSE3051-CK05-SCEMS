@@ -11,9 +11,18 @@ DEFAULT_MINUTES = 5
 
 @lru_cache(maxsize=1)
 def operational_baseline():
-    path = Path(__file__).resolve().parents[2] / 'data/processed/train.csv'
+    path = training_path()
+    # The API must remain usable when the reproducible dataset is not checked
+    # into a deployment image or CI workspace. In that case power-spike
+    # detection is disabled safely; the rule-based waste detectors still run.
+    if not path.is_file():
+        return {}
     with path.open(encoding='utf-8-sig', newline='') as stream:
         return fit(csv.DictReader(stream))
+
+
+def training_path():
+    return Path(__file__).resolve().parents[2] / 'data/processed/train.csv'
 
 
 def is_spike(row, multiplier=DEFAULT_MULTIPLIER):

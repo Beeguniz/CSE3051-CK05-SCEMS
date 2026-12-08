@@ -23,3 +23,14 @@ def test_operational_and_offline_thresholds_agree(monkeypatch):
     for multiplier in (3, 6, 10):
         for sample in (row(1), row(1.3), row(2)):
             assert power.is_spike(sample, multiplier) == bool(list(candidates([sample], baseline, multiplier)))
+
+
+def test_missing_training_dataset_disables_only_power_baseline(monkeypatch, tmp_path):
+    from app.detection import power_baseline as power
+
+    power.operational_baseline.cache_clear()
+    monkeypatch.setattr(power, 'training_path', lambda: tmp_path / 'missing.csv')
+    try:
+        assert power.operational_baseline() == {}
+    finally:
+        power.operational_baseline.cache_clear()
