@@ -158,6 +158,10 @@ LLM chỉ đọc số liệu đã được backend cung cấp, không được t
 được gọi thao tác điều khiển thiết bị. Khi model không sẵn sàng, hệ thống trả
 fallback xác định và vẫn giữ các lớp an toàn.
 
+**API:** `POST /api/assistant/weekly-summary` và
+`POST /api/assistant/alert-explanation`. Hai endpoint chỉ tạo nội dung hỗ trợ
+đọc từ dữ liệu backend; không có quyền ghi database hoặc điều khiển thiết bị.
+
 ### FR-10 - Nhật ký và truy vết
 
 Các thay đổi trạng thái cảnh báo, lần chạy báo cáo và lỗi quan trọng phải có

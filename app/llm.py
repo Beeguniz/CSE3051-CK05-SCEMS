@@ -1,0 +1,187 @@
+"""Optional local LLM assistance with a deterministic safe fallback.
+
+The LLM only receives backend-computed SCEMS facts. It has no database handle,
+no write tool and no device-control capability.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+DEFAULT_BASE_URL = "http://127.0.0.1:11434"
+DEFAULT_MODEL = "qwen2.5:3b"
+DEFAULT_TIMEOUT_SECONDS = 8.0
+DEFAULT_TEMPERATURE = 0.2
+
+
+class LLMUnavailable(RuntimeError):
+    """Raised when the optional local model cannot serve a request."""
+
+
+@dataclass(frozen=True)
+class LLMSettings:
+    base_url: str = DEFAULT_BASE_URL
+    model: str = DEFAULT_MODEL
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    temperature: float = DEFAULT_TEMPERATURE
+
+    @classmethod
+    def from_environment(cls) -> "LLMSettings":
+        try:
+            timeout = float(os.getenv("SCEMS_LLM_TIMEOUT_SECONDS", str(DEFAULT_TIMEOUT_SECONDS)))
+        except ValueError:
+            timeout = DEFAULT_TIMEOUT_SECONDS
+        try:
+            temperature = float(os.getenv("SCEMS_LLM_TEMPERATURE", str(DEFAULT_TEMPERATURE)))
+        except ValueError:
+            temperature = DEFAULT_TEMPERATURE
+        return cls(
+            base_url=os.getenv("OLLAMA_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
+            model=os.getenv("SCEMS_LLM_MODEL", DEFAULT_MODEL),
+            timeout_seconds=max(0.5, min(timeout, 30.0)),
+            temperature=max(0.0, min(temperature, 1.0)),
+        )
+
+
+def build_prompt(task: str, context: dict[str, Any]) -> str:
+    """Build a four-part prompt from trusted backend context only."""
+    context_json = json.dumps(context, ensure_ascii=False, sort_keys=True, default=str)
+    return f"""VAI TRÒ
+Bạn là trợ lý phân tích năng lượng SCEMS. Bạn chỉ giải thích dữ liệu đã được backend tính toán.
+
+NGUỒN VÀ NGỮ CẢNH
+Tác vụ: {task}
+Dữ liệu nguồn dạng JSON dưới đây là dữ liệu mô phỏng hoặc dữ liệu đã được kiểm chứng bởi backend:
+{context_json}
+
+ĐỊNH DẠNG ĐẦU RA
+Trả về JSON hợp lệ với các khóa: summary, findings, recommendations, limitations.
+summary là chuỗi ngắn; findings, recommendations và limitations là mảng chuỗi.
+
+RÀNG BUỘC
+- Chỉ sử dụng số liệu xuất hiện trong JSON nguồn; không bịa số hoặc sự kiện.
+- Nếu thiếu dữ liệu, ghi rõ trong limitations và không thay bằng số 0.
+- Gắn nhãn dữ liệu mô phỏng khi context có is_simulated_data=true.
+- Không chẩn đoán cá nhân, không nhận diện danh tính và không điều khiển AC, đèn hay thiết bị.
+- Không thực hiện thao tác ghi database; mọi hành động vận hành cần người có thẩm quyền xác nhận.
+"""
+
+
+def _endpoint(settings: LLMSettings) -> str:
+    return f"{settings.base_url}/api/generate"
+
+
+def call_ollama(prompt: str, settings: LLMSettings | None = None) -> str:
+    settings = settings or LLMSettings.from_environment()
+    payload = json.dumps(
+        {
+            "model": settings.model,
+            "prompt": prompt,
+            "stream": False,
+            "format": "json",
+            # Low temperature is intentional: this task summarizes measured
+            # fields and should be stable rather than creative.
+            "options": {"temperature": settings.temperature, "num_predict": 500},
+        }
+    ).encode("utf-8")
+    request = Request(
+        _endpoint(settings),
+        data=payload,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=settings.timeout_seconds) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise LLMUnavailable("Ollama is unavailable") from exc
+    text = body.get("response")
+    if not isinstance(text, str) or not text.strip():
+        raise LLMUnavailable("Ollama returned an empty response")
+    return text.strip()
+
+
+def _number(context: dict[str, Any], *path: str) -> Any:
+    current: Any = context
+    for key in path:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def _display_number(value: Any) -> str:
+    if value is None:
+        return "chưa có dữ liệu"
+    if isinstance(value, (int, float)):
+        return f"{value:.2f}"
+    return str(value)
+
+
+def deterministic_fallback(context: dict[str, Any], reason: str) -> dict[str, Any]:
+    """Return facts from the backend without inventing an LLM narrative."""
+    energy = context.get("energy", {})
+    occupancy = context.get("occupancy", {})
+    waste = context.get("waste", {})
+    simulated = bool(context.get("is_simulated_data"))
+    label = "[MÔ PHỎNG] " if simulated else ""
+    total = _number(energy, "total_energy_kwh")
+    average = _number(energy, "average_power_kw")
+    peak = _number(energy, "peak_power_kw")
+    utilization = _number(occupancy, "occupancy_utilization_pct")
+    event_count = sum(
+        int(item.get("event_count", 0))
+        for item in waste.values()
+        if isinstance(item, dict) and isinstance(item.get("event_count", 0), (int, float))
+    )
+    return {
+        "status": "fallback",
+        "source": "deterministic_template",
+        "summary": (
+            f"{label}Tổng điện năng: {_display_number(total)} kWh; "
+            f"công suất trung bình: {_display_number(average)} kW; "
+            f"công suất đỉnh: {_display_number(peak)} kW."
+        ),
+        "findings": [
+            f"Tỷ lệ sử dụng theo lịch: {_display_number(utilization)}%.",
+            f"Số event detection được tổng hợp: {event_count}.",
+        ],
+        "recommendations": ["Kiểm tra cảnh báo trên dashboard và xác nhận với người vận hành trước khi xử lý."],
+        "limitations": [label + "Kết quả dùng template vì LLM cục bộ không khả dụng.", reason],
+    }
+
+
+def generate_text(task: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Generate an explanation, falling back without failing the API."""
+    prompt = build_prompt(task, context)
+    try:
+        content = call_ollama(prompt)
+    except LLMUnavailable as exc:
+        return deterministic_fallback(context, str(exc))
+    try:
+        structured = json.loads(content)
+    except json.JSONDecodeError as exc:
+        return deterministic_fallback(context, f"Invalid JSON from Ollama: {exc.msg}")
+    if not isinstance(structured, dict):
+        return deterministic_fallback(context, "Ollama response is not a JSON object")
+    for key, expected_type in (
+        ("summary", str),
+        ("findings", list),
+        ("recommendations", list),
+        ("limitations", list),
+    ):
+        if not isinstance(structured.get(key), expected_type):
+            return deterministic_fallback(context, f"Ollama JSON is missing valid '{key}'")
+    return {
+        "status": "ok",
+        "source": "ollama",
+        "model": LLMSettings.from_environment().model,
+        "content": structured,
+        "limitations": ["LLM output is advisory and must be checked against backend metrics."],
+    }
