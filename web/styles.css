@@ -21,4 +21,16 @@ table { border-collapse:collapse; width:100%; } th,td { border-bottom:1px solid 
 .report-panel { margin-bottom:18px; } .report-result { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:18px; } .report-stat { border:1px solid var(--line); border-radius:10px; padding:12px; } .report-stat span { display:block; color:var(--muted); font-size:12px; } .report-stat b { color:var(--navy); font-size:20px; }
 .chart { min-height:230px; } .chart svg { width:100%; height:230px; overflow:visible; } .chart-label { fill:var(--muted); font-size:10px; } .chart-grid { stroke:#e9eff4; stroke-width:1; } .chart-area { fill:#dff5f0; } .chart-line { fill:none; stroke:var(--teal); stroke-width:3; stroke-linecap:round; stroke-linejoin:round; } .chart-dot { fill:#fff; stroke:var(--teal); stroke-width:2; }
 .error { background:#ffeaed; color:#9d2738; border:1px solid #f4bcc4; border-radius:10px; padding:12px 15px; margin-bottom:15px; } .hidden { display:none; } footer { color:var(--muted); font-size:12px; padding:8px 0; }
+.grid > .panel { min-width: 0; }
+.table-wrap { overflow-x: auto; }
+.table-wrap th, .table-wrap td { white-space: nowrap; }
+#waste-events { max-height: 320px; overflow: auto; }
+.control-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.control { display: grid; gap: 5px; width: fit-content; margin: 8px 0; color: var(--muted); font-size: 12px; font-weight: 700; }
+.control select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); }
+.panel-head { flex-wrap: wrap; gap: 8px; }
+.filters { min-height: 0; }
+.report-result:not(:empty) { margin-bottom: 14px; }
+details { margin-top: 16px; }
+summary { cursor: pointer; font-weight: 700; }
 @media (max-width:800px) { .shell { padding:24px 15px; } .hero { align-items:flex-start; gap:15px; flex-direction:column; } h1 { font-size:30px; } .kpis { grid-template-columns:repeat(2,1fr); } .two-col { grid-template-columns:1fr; } .filters { align-items:stretch; flex-direction:column; } .filters .button { margin-left:0; } .report-result { grid-template-columns:repeat(2,1fr); } }
