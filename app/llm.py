@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -19,6 +19,7 @@ DEFAULT_MODEL = "qwen2.5:3b"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_KEEP_ALIVE = "10m"
+DEFAULT_PLANNER_TIMEOUT_SECONDS = 5.0
 
 
 class LLMUnavailable(RuntimeError):
@@ -109,6 +110,36 @@ def call_ollama(prompt: str, settings: LLMSettings | None = None) -> str:
     if not isinstance(text, str) or not text.strip():
         raise LLMUnavailable("Ollama returned an empty response")
     return text.strip()
+
+
+def plan_question(question: str) -> dict[str, Any]:
+    """Extract intent/entities without allowing the model to answer with facts."""
+    if os.getenv("SCEMS_CHAT_PLANNER", "ollama").casefold() in {"0", "false", "off", "deterministic"}:
+        return {}
+    try:
+        timeout = float(os.getenv("SCEMS_CHAT_PLANNER_TIMEOUT_SECONDS", str(DEFAULT_PLANNER_TIMEOUT_SECONDS)))
+    except ValueError:
+        timeout = DEFAULT_PLANNER_TIMEOUT_SECONDS
+    settings = replace(LLMSettings.from_environment(), timeout_seconds=max(0.5, min(timeout, 8.0)))
+    prompt = f"""Analyze this SCEMS user question. Return JSON only.
+Allowed topics: energy, waste, occupancy, alerts, weekly.
+Return {{\"tasks\":[{{\"topic\":\"energy|waste|occupancy|alerts|weekly\",\"building_ids\":[],\"room_id\":null,\"intent\":\"summary|compare|rank|trend\"}}]}}.
+Extract only building IDs B001-B003 or room IDs like A101. Do not answer the question and do not invent metrics.
+Question: {question}"""
+    try:
+        parsed = json.loads(call_ollama(prompt, settings))
+    except (LLMUnavailable, json.JSONDecodeError):
+        return {}
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("tasks"), list):
+        return {}
+    tasks = []
+    for task in parsed["tasks"]:
+        if not isinstance(task, dict) or task.get("topic") not in {"energy", "waste", "occupancy", "alerts", "weekly"}:
+            continue
+        buildings = [item for item in task.get("building_ids", []) if item in {"B001", "B002", "B003"}]
+        room = task.get("room_id") if isinstance(task.get("room_id"), str) else None
+        tasks.append({"topic": task["topic"], "building_ids": buildings, "room_id": room, "intent": task.get("intent", "summary")})
+    return {"tasks": tasks} if tasks else {}
 
 
 def _number(context: dict[str, Any], *path: str) -> Any:

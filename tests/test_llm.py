@@ -70,3 +70,24 @@ def test_settings_use_safe_defaults(monkeypatch):
     assert settings.base_url == llm.DEFAULT_BASE_URL
     assert settings.model == llm.DEFAULT_MODEL
     assert settings.temperature == llm.DEFAULT_TEMPERATURE
+
+
+def test_question_planner_validates_structured_tasks(monkeypatch):
+    monkeypatch.setenv("SCEMS_CHAT_PLANNER", "ollama")
+    monkeypatch.setattr(llm, "call_ollama", lambda prompt, settings=None: (
+        '{"tasks":[{"topic":"waste","building_ids":["B002","B999"],'
+        '"room_id":"B002","intent":"summary"}]}'
+    ))
+    plan = llm.plan_question("Tòa B có bất thường gì?")
+    assert plan["tasks"] == [{
+        "topic": "waste",
+        "building_ids": ["B002"],
+        "room_id": "B002",
+        "intent": "summary",
+    }]
+
+
+def test_question_planner_falls_back_when_ollama_is_unavailable(monkeypatch):
+    monkeypatch.setenv("SCEMS_CHAT_PLANNER", "ollama")
+    monkeypatch.setattr(llm, "call_ollama", lambda *args, **kwargs: (_ for _ in ()).throw(llm.LLMUnavailable("offline")))
+    assert llm.plan_question("Tòa B có bất thường gì?") == {}

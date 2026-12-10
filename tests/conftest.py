@@ -6,6 +6,12 @@ from app import db as db_module
 from app import auth
 
 
+@pytest.fixture(autouse=True)
+def disable_live_chat_planner(monkeypatch):
+    """Keep unit tests deterministic and independent of a local Ollama process."""
+    monkeypatch.setenv("SCEMS_CHAT_PLANNER", "deterministic")
+
+
 def auth_headers(role: str = "admin") -> dict[str, str]:
     user = {"username": f"test-{role}", "role": role}
     return {"Authorization": f"Bearer {auth.create_access_token(user)}"}
