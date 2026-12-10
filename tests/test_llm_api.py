@@ -143,3 +143,95 @@ def test_chat_uses_backend_facts_for_all_topics(monkeypatch):
         assert body["backend_verified"] is True
         assert expected in body["answer"]["summary"] or any(expected in item for item in body["answer"]["findings"])
         assert "999999" not in body["answer"]["summary"]
+
+
+# ---------- GET /api/assistant/status ----------
+
+import json
+from urllib.error import URLError
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._data = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _status(monkeypatch, fake_urlopen, model="qwen2.5:3b", timeout="8"):
+    from app import main
+
+    monkeypatch.setenv("SCEMS_LLM_MODEL", model)
+    monkeypatch.setenv("SCEMS_LLM_TIMEOUT_SECONDS", timeout)
+    monkeypatch.setattr(main, "urlopen", fake_urlopen)
+    return TestClient(app, headers=auth_headers("operator")).get("/api/assistant/status")
+
+
+def test_status_ready_when_ollama_running_and_model_installed(monkeypatch):
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        calls.append((request.full_url, timeout))
+        return _FakeResponse({"models": [{"name": "qwen2.5:3b"}, {"name": "llama3:latest"}]})
+
+    response = _status(monkeypatch, fake_urlopen, timeout="12")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["ollama_running"] is True
+    assert body["model"] == "qwen2.5:3b"
+    assert body["model_available"] is True
+    assert body["timeout_seconds"] == 12.0
+    assert body["reason"] is None
+    assert calls[0][0].endswith("/api/tags")
+    assert calls[0][1] <= 2.0  # probe is capped, not the full generation timeout
+
+
+def test_status_fallback_when_ollama_is_off(monkeypatch):
+    def fake_urlopen(request, timeout):
+        raise URLError("connection refused")
+
+    response = _status(monkeypatch, fake_urlopen)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "fallback"
+    assert body["ollama_running"] is False
+    assert body["model_available"] is False
+    assert body["timeout_seconds"] == 8.0
+    assert "not reachable" in body["reason"]
+
+
+def test_status_fallback_when_model_not_installed(monkeypatch):
+    def fake_urlopen(request, timeout):
+        return _FakeResponse({"models": [{"name": "llama3:latest"}]})
+
+    response = _status(monkeypatch, fake_urlopen, model="khong-ton-tai:1b")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "fallback"
+    assert body["ollama_running"] is True
+    assert body["model"] == "khong-ton-tai:1b"
+    assert body["model_available"] is False
+    assert "khong-ton-tai:1b" in body["reason"]
+
+
+def test_status_matches_model_without_tag_as_latest(monkeypatch):
+    def fake_urlopen(request, timeout):
+        return _FakeResponse({"models": [{"name": "llama3:latest"}]})
+
+    assert _status(monkeypatch, fake_urlopen, model="llama3").json()["status"] == "ready"
+
+
+def test_status_requires_operator_or_admin():
+    response = TestClient(app, headers=auth_headers("viewer")).get("/api/assistant/status")
+    assert response.status_code == 403

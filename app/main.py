@@ -4,10 +4,13 @@ The API is intentionally thin: business rules remain in ``app.queries`` and
 the production SQLite database is never initialized or modified by GET routes.
 """
 
+import json
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -381,6 +384,68 @@ def assistant_alert_explanation(
         "Giải thích cảnh báo cho người vận hành",
         {"alert": alert, "is_simulated_data": True},
     )
+
+
+# A status probe must answer quickly even when the generation timeout is long.
+OLLAMA_STATUS_PROBE_MAX_SECONDS = 2.0
+
+
+def _installed_model_names(body: Any) -> set[str]:
+    models = body.get("models") if isinstance(body, dict) else None
+    names: set[str] = set()
+    if isinstance(models, list):
+        for item in models:
+            if isinstance(item, dict):
+                for key in ("name", "model"):
+                    if isinstance(item.get(key), str):
+                        names.add(item[key])
+    return names
+
+
+def _model_is_installed(model: str, installed: set[str]) -> bool:
+    # Ollama stores "llama3" as "llama3:latest".
+    return model in installed or (":" not in model and f"{model}:latest" in installed)
+
+
+def _ollama_status() -> dict[str, Any]:
+    """Probe Ollama with GET /api/tags; never raises, never calls the model."""
+    settings = llm.LLMSettings.from_environment()
+    status: dict[str, Any] = {
+        "status": "fallback",
+        "ollama_running": False,
+        "model": settings.model,
+        "model_available": False,
+        "timeout_seconds": settings.timeout_seconds,
+        "reason": None,
+    }
+    request = Request(
+        f"{settings.base_url}/api/tags",
+        headers={"Accept": "application/json"},
+        method="GET",
+    )
+    probe_timeout = min(settings.timeout_seconds, OLLAMA_STATUS_PROBE_MAX_SECONDS)
+    try:
+        with urlopen(request, timeout=probe_timeout) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+        status["reason"] = "Ollama is not reachable"
+        return status
+
+    status["ollama_running"] = True
+    if not _model_is_installed(settings.model, _installed_model_names(body)):
+        status["reason"] = f"Model '{settings.model}' is not installed in Ollama"
+        return status
+
+    status["model_available"] = True
+    status["status"] = "ready"
+    return status
+
+
+@app.get("/api/assistant/status")
+def assistant_status(
+    _user: dict[str, str] = Depends(auth.require_roles("operator", "admin")),
+) -> dict[str, Any]:
+    return _ollama_status()
 
 
 @app.post("/api/rag/query")
