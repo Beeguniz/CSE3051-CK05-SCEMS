@@ -16,8 +16,9 @@ from urllib.request import Request, urlopen
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen2.5:3b"
-DEFAULT_TIMEOUT_SECONDS = 8.0
+DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_TEMPERATURE = 0.2
+DEFAULT_KEEP_ALIVE = "10m"
 
 
 class LLMUnavailable(RuntimeError):
@@ -44,7 +45,7 @@ class LLMSettings:
         return cls(
             base_url=os.getenv("OLLAMA_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
             model=os.getenv("SCEMS_LLM_MODEL", DEFAULT_MODEL),
-            timeout_seconds=max(0.5, min(timeout, 30.0)),
+            timeout_seconds=max(0.5, min(timeout, 120.0)),
             temperature=max(0.0, min(temperature, 1.0)),
         )
 
@@ -85,9 +86,12 @@ def call_ollama(prompt: str, settings: LLMSettings | None = None) -> str:
             "prompt": prompt,
             "stream": False,
             "format": "json",
+            # Keep the local model resident so the next web question does not
+            # pay the 30–60 second cold-load cost again.
+            "keep_alive": os.getenv("SCEMS_LLM_KEEP_ALIVE", DEFAULT_KEEP_ALIVE),
             # Low temperature is intentional: this task summarizes measured
             # fields and should be stable rather than creative.
-            "options": {"temperature": settings.temperature, "num_predict": 500},
+            "options": {"temperature": settings.temperature, "num_predict": 300},
         }
     ).encode("utf-8")
     request = Request(
@@ -163,11 +167,17 @@ def deterministic_fallback(context: dict[str, Any], reason: str) -> dict[str, An
     average = _number(energy, "average_power_kw")
     peak = _number(energy, "peak_power_kw")
     utilization = _number(occupancy, "occupancy_utilization_pct")
-    event_count = sum(
-        int(item.get("event_count", 0))
-        for item in waste.values()
-        if isinstance(item, dict) and isinstance(item.get("event_count", 0), (int, float))
-    )
+    total_waste = waste.get("TOTAL") if isinstance(waste, dict) else None
+    if isinstance(total_waste, dict) and isinstance(total_waste.get("event_count"), (int, float)):
+        # TOTAL already includes AC_WASTE/LIGHT_WASTE/AFTER_HOURS/POWER_SPIKE.
+        # Never add it to its constituent rows or the fallback will double-count.
+        event_count = int(total_waste["event_count"])
+    else:
+        event_count = sum(
+            int(item.get("event_count", 0))
+            for item in waste.values()
+            if isinstance(item, dict) and isinstance(item.get("event_count", 0), (int, float))
+        )
     return {
         "status": "fallback",
         "source": "deterministic_template",

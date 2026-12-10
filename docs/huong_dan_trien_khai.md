@@ -35,7 +35,8 @@ Nếu port 8000 đã được sử dụng, dừng process cũ hoặc chọn port
 
 ## 4. AI và automation
 
-Ollama/model cục bộ là tuỳ chọn. Khi Ollama không khả dụng, kiểm tra
+Ollama/model cục bộ là tuỳ chọn. Lần đầu nạp model có thể cần tối đa 120 giây;
+có thể ghi đè bằng `SCEMS_LLM_TIMEOUT_SECONDS` trong khoảng 0.5–120 giây. Khi Ollama không khả dụng, kiểm tra
 `status`, `source` và `limitations` trong response để nhận biết fallback.
 Không commit token, `.env`, model hoặc dữ liệu riêng tư.
 

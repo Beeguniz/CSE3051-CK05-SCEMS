@@ -10,6 +10,7 @@ let reportParams;
 let dashboardGeneration = 0;
 const requests = new Map();
 let accessToken = localStorage.getItem('scems_access_token') || '';
+let lastChatTopics = [];
 
 function defer(task) {
   if (typeof window.requestIdleCallback === 'function') {
@@ -361,7 +362,12 @@ function renderChat(result) {
   const findings = Array.isArray(answer.findings) ? answer.findings : [];
   const recommendations = Array.isArray(answer.recommendations) ? answer.recommendations : [];
   const items = [...findings, ...recommendations];
-  $('chat-result').innerHTML = `<h3>${safe(result.source === 'ollama' ? 'OLLAMA' : 'FALLBACK')} · ${safe(result.topic)}</h3>
+  const topics = Array.isArray(result.topics) && result.topics.length ? result.topics.join(' + ') : result.topic;
+  const scope = result.scope || {};
+  const scopeLabel = scope.room_id || scope.building_id || (scope.building_ids || []).join(', ') || 'toàn hệ thống';
+  const sampleLabel = scope.sample_count == null ? '' : ` · ${safe(scope.sample_count)} mẫu`;
+  $('chat-result').innerHTML = `<h3>${safe(result.source === 'ollama' ? 'OLLAMA' : 'FALLBACK')} · ${safe(topics)}</h3>
+    <p class="muted">Phạm vi: ${safe(scopeLabel)}${sampleLabel} · Ý định: ${safe(result.intent || 'summary')} · Dữ liệu mô phỏng</p>
     <p>${safe(answer.summary ?? 'Không có tóm tắt.')}</p>
     ${items.length ? `<ul>${items.map(item => `<li>${safe(item)}</li>`).join('')}</ul>` : ''}
     <p class="muted">Kết quả chỉ mang tính tư vấn; hãy đối chiếu với số liệu backend.</p>`;
@@ -375,7 +381,7 @@ async function askChat(event) {
   button.disabled = true;
   message('chat-result', 'Đang phân tích câu hỏi…');
   $('chat-hint').textContent = '';
-  const payload = { question, ...Object.fromEntries(filters) };
+  const payload = { question, ...Object.fromEntries(filters), context_topics: lastChatTopics };
   if (/báo cáo tuần|weekly/.test(question.toLowerCase()) && $('from-date').value) {
     payload.week_start = `${$('from-date').value}T00:00:00`;
   }
@@ -384,6 +390,7 @@ async function askChat(event) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    lastChatTopics = Array.isArray(result.topics) ? result.topics : lastChatTopics;
     renderChat(result);
   } catch (error) {
     message('chat-result', `Không thể trả lời. ${error.message}`, true);

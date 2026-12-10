@@ -1,6 +1,21 @@
 from fastapi.testclient import TestClient
 from conftest import auth_headers
 
+
+def test_chat_extracts_building_entity():
+    from app.main import _building_from_question, _chat_intent, _chat_topics, _date_filters_from_question, _room_from_question
+
+    assert _building_from_question("Tòa A dùng bao nhiêu điện?") == "B001"
+    assert _building_from_question("building B002 có cảnh báo không?") == "B002"
+    assert _room_from_question("phòng A101 dùng bao nhiêu điện") == "A101"
+    assert _chat_intent("so sánh điện năng Tòa A và Tòa B") == "compare"
+    assert _chat_intent("tòa nào tiêu thụ nhiều điện nhất") == "rank"
+    assert _chat_topics("Còn Tòa B thì sao?", ["energy"]) == ["energy"]
+    assert _date_filters_from_question("từ 2026-11-01 đến 2026-11-08") == {
+        "start_time": "2026-11-01T00:00:00",
+        "end_time": "2026-11-09T00:00:00",
+    }
+
 from app.main import app
 
 
@@ -143,6 +158,49 @@ def test_chat_uses_backend_facts_for_all_topics(monkeypatch):
         assert body["backend_verified"] is True
         assert expected in body["answer"]["summary"] or any(expected in item for item in body["answer"]["findings"])
         assert "999999" not in body["answer"]["summary"]
+
+
+def test_chat_combines_energy_and_waste_intents(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main.energy_queries, "get_energy_summary", lambda **filters: {
+        "total_energy_kwh": 10,
+        "average_power_kw": 1,
+        "peak_power_kw": 2,
+        "total_readings": 20,
+    })
+    monkeypatch.setattr(main, "_cached_waste_summary", lambda *args: {
+        "TOTAL": {"event_count": 3, "estimated_waste_kwh": 4}
+    })
+    monkeypatch.setattr(main, "get_waste_by_building", lambda *args: [
+        {"building_id": "B002", "event_count": 3, "estimated_waste_kwh": 4}
+    ])
+    monkeypatch.setattr(main.llm, "generate_text", lambda task, context: {
+        "status": "fallback", "source": "deterministic_template", "content": {}
+    })
+
+    response = TestClient(app, headers=auth_headers("operator")).post(
+        "/api/assistant/chat",
+        json={"question": "How much energy is used and are there any waste anomalies?"},
+    )
+    assert response.status_code == 200
+    assert set(response.json()["topics"]) >= {"energy", "waste"}
+    assert "B002" in response.json()["answer"]["summary"]
+
+
+def test_chat_filters_waste_by_room(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "detect_events", lambda event_type, **kwargs: ([{"event_type": event_type}] if event_type == "AC_WASTE" else []))
+    monkeypatch.setattr(main.llm, "generate_text", lambda task, context: {
+        "status": "fallback", "source": "deterministic_template", "content": {}
+    })
+    response = TestClient(app, headers=auth_headers("operator")).post(
+        "/api/assistant/chat", json={"question": "Phòng A101 có bất thường gì không?"}
+    )
+    assert response.status_code == 200
+    assert response.json()["scope"]["room_id"] == "A101"
+    assert "1 sự kiện" in response.json()["answer"]["summary"]
 
 
 # ---------- GET /api/assistant/status ----------
