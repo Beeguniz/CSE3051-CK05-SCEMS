@@ -126,6 +126,34 @@ def _display_number(value: Any) -> str:
 
 def deterministic_fallback(context: dict[str, Any], reason: str) -> dict[str, Any]:
     """Return facts from the backend without inventing an LLM narrative."""
+    topic = context.get("topic")
+    if topic == "waste" and isinstance(context.get("waste_by_building"), list):
+        ranked = sorted(
+            (item for item in context["waste_by_building"] if isinstance(item, dict)),
+            key=lambda item: float(item.get("estimated_waste_kwh") or 0),
+            reverse=True,
+        )
+        if ranked:
+            top = ranked[0]
+            top_id = top.get("building_id", "không xác định")
+            top_waste = _display_number(top.get("estimated_waste_kwh"))
+            top_events = int(top.get("event_count") or 0)
+            return {
+                "status": "fallback",
+                "source": "deterministic_template",
+                "summary": f"Tòa {top_id} đang có mức lãng phí ước tính cao nhất: {top_waste} kWh, với {top_events} sự kiện.",
+                "findings": [
+                    "Xếp hạng theo estimated_waste_kwh từ AC_WASTE và LIGHT_WASTE.",
+                    *[
+                        f"Tòa {item.get('building_id', 'không xác định')}: {_display_number(item.get('estimated_waste_kwh'))} kWh, {int(item.get('event_count') or 0)} sự kiện."
+                        for item in ranked[:3]
+                    ],
+                ],
+                "recommendations": [
+                    f"Ưu tiên kiểm tra các phòng thuộc tòa {top_id} và đối chiếu sự kiện trên dashboard."
+                ],
+                "limitations": ["Dữ liệu là mô phỏng; fallback không suy diễn ngoài metrics backend.", reason],
+            }
     energy = context.get("energy", {})
     occupancy = context.get("occupancy", {})
     waste = context.get("waste", {})

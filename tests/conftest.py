@@ -3,6 +3,12 @@ import sqlite3
 import pytest
 
 from app import db as db_module
+from app import auth
+
+
+def auth_headers(role: str = "admin") -> dict[str, str]:
+    user = {"username": f"test-{role}", "role": role}
+    return {"Authorization": f"Bearer {auth.create_access_token(user)}"}
 
 
 @pytest.fixture

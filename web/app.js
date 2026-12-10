@@ -7,7 +7,17 @@ let roomId = '';
 let alertOffset = 0;
 let alertChangePending = false;
 let reportParams;
+let dashboardGeneration = 0;
 const requests = new Map();
+let accessToken = localStorage.getItem('scems_access_token') || '';
+
+function defer(task) {
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(task, { timeout: 1200 });
+  } else {
+    window.setTimeout(task, 0);
+  }
+}
 
 function safe(value) {
   const replacements = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
@@ -30,13 +40,56 @@ function table(headers, rows) {
 }
 
 async function api(path, params, options = {}) {
-  const response = await fetch(params ? `${path}?${params}` : path, options);
+  const headers = new Headers(options.headers || {});
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+  const response = await fetch(params ? `${path}?${params}` : path, {
+    cache: 'no-store',
+    ...options,
+    headers,
+  });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     const detail = typeof error?.detail === 'string' ? ` · ${error.detail}` : '';
     throw new Error(`HTTP ${response.status}${detail}`);
   }
   return response.json();
+}
+
+function updateAuthState(user) {
+  $('auth-state').textContent = user ? `${user.username} · ${user.role}` : 'Chưa đăng nhập';
+  $('login-form').classList.toggle('hidden', Boolean(user));
+  $('logout').classList.toggle('hidden', !user);
+  const canOperate = Boolean(user && ['operator', 'admin'].includes(user.role));
+  $('chat-panel').classList.toggle('hidden', !canOperate);
+  $('weekly-report').classList.toggle('hidden', !canOperate);
+  $('weekly-ai').classList.toggle('hidden', !canOperate);
+  $('report-panel').querySelector('.muted').textContent = canOperate
+    ? 'Chọn ngày bắt đầu ở bộ lọc phía trên để tổng hợp một chu kỳ 7 ngày.'
+    : 'Viewer chỉ có quyền xem các chỉ số dashboard.';
+}
+
+async function login(event) {
+  event.preventDefault();
+  try {
+    const result = await api('/api/auth/login', null, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('login-username').value, password: $('login-password').value }),
+    });
+    accessToken = result.access_token;
+    localStorage.setItem('scems_access_token', accessToken);
+    updateAuthState(result.user);
+    message('login-hint', 'Đăng nhập thành công.');
+  } catch (error) {
+    message('login-hint', `Đăng nhập thất bại: ${error.message}`, true);
+  }
+}
+
+function logout() {
+  accessToken = '';
+  localStorage.removeItem('scems_access_token');
+  updateAuthState(null);
+  message('login-hint', 'Đã đăng xuất.');
 }
 
 function cancel(id) {
@@ -47,6 +100,7 @@ function cancel(id) {
 async function loadPanel(id, read, render) {
   cancel(id);
   const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
   requests.set(id, controller);
   message(id, 'Đang tải dữ liệu…');
   try {
@@ -55,6 +109,7 @@ async function loadPanel(id, read, render) {
   } catch (error) {
     if (!controller.signal.aborted) message(id, `Không thể tải dữ liệu. ${error.message}`, true);
   } finally {
+    window.clearTimeout(timeout);
     if (requests.get(id) === controller) requests.delete(id);
   }
 }
@@ -301,6 +356,69 @@ function summarizeReport() {
   });
 }
 
+function renderChat(result) {
+  const answer = result.answer ?? {};
+  const findings = Array.isArray(answer.findings) ? answer.findings : [];
+  const recommendations = Array.isArray(answer.recommendations) ? answer.recommendations : [];
+  const items = [...findings, ...recommendations];
+  $('chat-result').innerHTML = `<h3>${safe(result.source === 'ollama' ? 'OLLAMA' : 'FALLBACK')} · ${safe(result.topic)}</h3>
+    <p>${safe(answer.summary ?? 'Không có tóm tắt.')}</p>
+    ${items.length ? `<ul>${items.map(item => `<li>${safe(item)}</li>`).join('')}</ul>` : ''}
+    <p class="muted">Kết quả chỉ mang tính tư vấn; hãy đối chiếu với số liệu backend.</p>`;
+}
+
+async function askChat(event) {
+  event.preventDefault();
+  const question = $('chat-question').value.trim();
+  if (!question) return;
+  const button = $('chat-submit');
+  button.disabled = true;
+  message('chat-result', 'Đang phân tích câu hỏi…');
+  $('chat-hint').textContent = '';
+  const payload = { question, ...Object.fromEntries(filters) };
+  if (/báo cáo tuần|weekly/.test(question.toLowerCase()) && $('from-date').value) {
+    payload.week_start = `${$('from-date').value}T00:00:00`;
+  }
+  try {
+    const result = await api('/api/assistant/chat', null, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    renderChat(result);
+  } catch (error) {
+    message('chat-result', `Không thể trả lời. ${error.message}`, true);
+    $('chat-hint').textContent = 'Hãy hỏi về năng lượng, lãng phí, hiện diện, cảnh báo hoặc báo cáo tuần.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function runReadTool(event) {
+  const button = event.target.closest('button[data-tool]');
+  if (!button) return;
+  const tool = button.dataset.tool;
+  const arguments_ = tool === 'weekly_report'
+    ? { week_start: $('from-date').value ? `${$('from-date').value}T00:00:00` : '' }
+    : tool === 'list_alerts' ? { limit: 20, offset: 0 } : {};
+  if (tool === 'weekly_report' && !arguments_.week_start) {
+    return message('tool-result', 'Hãy chọn ngày bắt đầu trước khi đọc báo cáo tuần.', true);
+  }
+  document.querySelectorAll('button[data-tool]').forEach(item => { item.disabled = true; });
+  message('tool-result', 'Đang chạy công cụ đọc…');
+  try {
+    const response = await api('/api/agent/tool', null, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool, arguments: arguments_, confirm: false }),
+    });
+    $('tool-result').innerHTML = `<p><strong>${safe(tool)} · EXECUTED</strong></p>
+      <pre class="tool-json">${safe(JSON.stringify(response.result, null, 2))}</pre>`;
+  } catch (error) {
+    message('tool-result', `Công cụ thất bại. ${error.message}`, true);
+  } finally {
+    document.querySelectorAll('button[data-tool]').forEach(item => { item.disabled = false; });
+  }
+}
+
 function loadDashboard(event) {
   event?.preventDefault();
   try {
@@ -312,6 +430,7 @@ function loadDashboard(event) {
   }
   $('error').classList.add('hidden');
   resetReport();
+  const generation = ++dashboardGeneration;
   const params = filters;
   const building = params.get('building_id');
   const dates = new URLSearchParams(params);
@@ -321,14 +440,19 @@ function loadDashboard(event) {
   }
   $('utilization-bar').style.width = '0%';
 
-  loadPanel('buildings', signal => api('/api/energy/buildings', dates, { signal }), renderBuildings);
+  const buildingRows = api('/api/energy/buildings', dates);
+  loadPanel('buildings', () => buildingRows, renderBuildings);
   loadPanel('energy-state', async signal => {
     if (!building) return api('/api/energy/summary', dates, { signal });
-    const rows = await api('/api/energy/buildings', dates, { signal });
+    const rows = await buildingRows;
     return rows.find(row => row.building_id === building) ?? { active_rooms: 0, total_readings: 0 };
   }, renderEnergy);
   loadPanel('daily-chart', signal => api('/api/energy/daily', params, { signal }), renderChart);
-  loadPanel('occupancy-state', signal => api('/api/occupancy/summary', params, { signal }), renderOccupancy);
+  defer(() => {
+    if (generation === dashboardGeneration) {
+      loadPanel('occupancy-state', signal => api('/api/occupancy/summary', params, { signal }), renderOccupancy);
+    }
+  });
   cancel('room-panel');
   if (building) {
     loadPanel('room-panel', signal => Promise.all([
@@ -338,13 +462,19 @@ function loadDashboard(event) {
   } else {
     message('room-panel', 'Chọn một tòa nhà ở bộ lọc để xem danh sách và chi tiết phòng.');
   }
-  loadPanel('waste', signal => api('/api/waste/summary', params, { signal }), renderWaste);
+  defer(() => {
+    if (generation === dashboardGeneration) {
+      loadPanel('waste', signal => api('/api/waste/summary', params, { signal }), renderWaste);
+    }
+  });
   loadPanel('waste-rooms', signal => api('/api/waste/rooms', params, { signal }), rows => {
     if (!rows.length) return message('waste-rooms', 'Chưa phát hiện lãng phí AC hoặc đèn trong khoảng lọc.');
     $('waste-rooms').innerHTML = table(['Phòng', 'Sự kiện AC / đèn', 'Ước tính (kWh)'],
       rows.map(row => [row.room_id, measure(row.event_count, '', 0), measure(row.estimated_waste_kwh)]));
   });
-  loadWasteEvents();
+  defer(() => {
+    if (generation === dashboardGeneration) loadWasteEvents();
+  });
 }
 
 async function loadBuildingOptions() {
@@ -365,6 +495,15 @@ $('dashboard-filters').addEventListener('submit', loadDashboard);
 $('refresh').addEventListener('click', () => { loadBuildingOptions(); loadDashboard(); loadAlerts(); });
 $('weekly-report').addEventListener('click', loadWeeklyReport);
 $('weekly-ai').addEventListener('click', summarizeReport);
+$('chat-form').addEventListener('submit', askChat);
+$('tool-result').parentElement.addEventListener('click', runReadTool);
+$('login-form').addEventListener('submit', login);
+$('logout').addEventListener('click', logout);
+if (accessToken) {
+  api('/api/auth/me').then(updateAuthState).catch(() => logout());
+} else {
+  updateAuthState(null);
+}
 $('waste-type').addEventListener('change', loadWasteEvents);
 $('alerts').addEventListener('click', changeAlert);
 for (const id of ['alert-status', 'alert-severity']) {

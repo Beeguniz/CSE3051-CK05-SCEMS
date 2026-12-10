@@ -15,7 +15,10 @@ Sampling interval: 5 minutes.
 """
 
 from collections import defaultdict
+from functools import lru_cache
+from threading import RLock
 
+import app.db as db_module
 from app.db import get_connection
 from app.detection.power_baseline import is_spike, DEFAULT_MULTIPLIER, DEFAULT_MINUTES
 
@@ -30,6 +33,39 @@ VALID_EVENT_TYPES = {
     "AFTER_HOURS",
     "POWER_SPIKE",
 }
+_DETECTION_CACHE_LOCK = RLock()
+
+
+def _database_cache_key():
+    """Invalidate detector cache when the active SQLite file changes."""
+    try:
+        return str(db_module.DATABASE_PATH), db_module.DATABASE_PATH.stat().st_mtime_ns
+    except FileNotFoundError:
+        return str(db_module.DATABASE_PATH), 0
+
+
+@lru_cache(maxsize=128)
+def _cached_detect_all_events(
+    database_path,
+    database_version,
+    start_time=None,
+    end_time=None,
+    building_id=None,
+):
+    """Compute all event types once for a filter/database snapshot."""
+    return detect_all_events(
+        start_time=start_time,
+        end_time=end_time,
+        building_id=building_id,
+    )
+
+
+def _get_cached_events(start_time=None, end_time=None, building_id=None):
+    path, version = _database_cache_key()
+    # Serialize cache misses so concurrent dashboard panels do not run the
+    # same full-dataset detector twice at startup.
+    with _DETECTION_CACHE_LOCK:
+        return _cached_detect_all_events(path, version, start_time, end_time, building_id)
 
 
 def get_sensor_data(
@@ -100,8 +136,6 @@ def get_sensor_data(
             ON sr.room_id = r.room_id
 
         {where}
-
-        ORDER BY sr.room_id, sr.timestamp
     """
 
     with get_connection() as conn:
@@ -443,7 +477,7 @@ def get_waste_summary(
     Return detection statistics by event type.
     """
 
-    detected = detect_all_events(
+    detected = _get_cached_events(
         start_time=start_time,
         end_time=end_time,
         building_id=building_id,
@@ -486,18 +520,16 @@ def get_waste_by_room(
     Aggregate estimated waste by room.
     """
 
-    events = []
-
-    for event_type in ("AC_WASTE", "LIGHT_WASTE"):
-
-        events.extend(
-            detect_events(
-                event_type,
-                start_time=start_time,
-                end_time=end_time,
-                building_id=building_id
-            )
-        )
+    detected = _get_cached_events(
+        start_time=start_time,
+        end_time=end_time,
+        building_id=building_id,
+    )
+    events = [
+        event
+        for event_type in ("AC_WASTE", "LIGHT_WASTE")
+        for event in detected[event_type]
+    ]
 
     result = defaultdict(lambda: {
         "building_id": None,
