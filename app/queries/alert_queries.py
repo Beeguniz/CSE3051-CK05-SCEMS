@@ -11,7 +11,7 @@ Responsibilities:
 - Generate alert statistics
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.db import get_connection
 
@@ -37,6 +37,13 @@ ALLOWED_TRANSITIONS = {
     "OPEN": {"ACKNOWLEDGED"},
     "ACKNOWLEDGED": {"RESOLVED"},
     "RESOLVED": set()
+}
+
+DETECTION_SEVERITIES = {
+    "AC_WASTE": "HIGH",
+    "LIGHT_WASTE": "MEDIUM",
+    "AFTER_HOURS": "MEDIUM",
+    "POWER_SPIKE": "CRITICAL",
 }
 
 
@@ -199,6 +206,62 @@ def create_alert(
 
     finally:
         conn.close()
+
+
+def sync_detected_alerts(events, detected_by="RULE_BASED"):
+    """Materialize detector events as idempotent operational alerts.
+
+    Detection remains read-only; this explicit command creates only missing
+    alerts identified by (room, event type, start time). Existing alerts keep
+    their lifecycle status and are never reopened or overwritten.
+    """
+    if not isinstance(events, list):
+        raise ValueError("events must be a list")
+    detected_by = validate_required_text(detected_by, "detected_by")
+    created = []
+    skipped = 0
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        for event in events:
+            event_type = validate_required_text(event.get("event_type"), "event_type")
+            room_id = validate_required_text(event.get("room_id"), "room_id")
+            start_time = validate_required_text(event.get("start_time"), "start_time")
+            validate_datetime(start_time, "start_time")
+            existing = conn.execute(
+                """
+                SELECT alert_id FROM alerts
+                WHERE room_id = ? AND event_type = ? AND start_time = ?
+                """,
+                (room_id, event_type, start_time),
+            ).fetchone()
+            if existing is not None:
+                skipped += 1
+                continue
+            duration = max(1, int(event.get("duration_minutes") or 1))
+            end_time = (datetime.fromisoformat(start_time) + timedelta(minutes=duration)).isoformat()
+            severity = DETECTION_SEVERITIES.get(event_type, "MEDIUM")
+            description = (
+                f"Detected {event_type}; duration={duration} minutes; "
+                f"estimated_waste_kwh={event.get('excess_energy_kwh', 0)}."
+            )
+            cursor = conn.execute(
+                """
+                INSERT INTO alerts (
+                    room_id, event_type, start_time, end_time, severity,
+                    description, status, detected_by
+                ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)
+                """,
+                (room_id, event_type, start_time, end_time, severity, description, detected_by),
+            )
+            created.append(cursor.lastrowid)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return {"created_count": len(created), "skipped_count": skipped, "alert_ids": created}
 
 
 # =========================================================

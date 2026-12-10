@@ -69,6 +69,12 @@ class AlertDetailsUpdate(BaseModel):
     end_time: str | None = None
 
 
+class AlertSyncRequest(BaseModel):
+    start_time: str | None = None
+    end_time: str | None = None
+    building_id: str | None = None
+
+
 class WeeklyAssistantRequest(BaseModel):
     week_start: str = Field(min_length=1)
     building_id: str | None = None
@@ -910,6 +916,22 @@ def create_alert(
         if "FOREIGN KEY" in str(exc).upper():
             raise HTTPException(status_code=404, detail="Room not found") from exc
         raise
+
+
+@app.post("/api/alerts/sync-detected")
+def sync_detected_alerts(
+    payload: AlertSyncRequest,
+    _user: dict[str, str] = Depends(auth.require_roles("operator", "admin")),
+) -> dict[str, Any]:
+    """Explicitly materialize detected events as idempotent alerts."""
+    filtered = _filters(payload.start_time, payload.end_time)
+    detected = waste_queries._get_cached_events(
+        start_time=filtered["start_time"],
+        end_time=filtered["end_time"],
+        building_id=payload.building_id,
+    )
+    events = [event for rows in detected.values() for event in rows]
+    return alert_queries.sync_detected_alerts(events)
 
 
 @app.patch("/api/alerts/{alert_id}/status")

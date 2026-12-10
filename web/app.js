@@ -80,9 +80,24 @@ async function login(event) {
     accessToken = result.access_token;
     localStorage.setItem('scems_access_token', accessToken);
     updateAuthState(result.user);
+    if (['operator', 'admin'].includes(result.user.role)) syncDetectedAlerts();
     message('login-hint', 'Đăng nhập thành công.');
   } catch (error) {
     message('login-hint', `Đăng nhập thất bại: ${error.message}`, true);
+  }
+}
+
+async function syncDetectedAlerts() {
+  try {
+    await api('/api/alerts/sync-detected', null, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    loadAlerts();
+  } catch (error) {
+    // Alert sync is additive and should not block dashboard rendering.
+    console.warn('Alert synchronization unavailable', error);
   }
 }
 
@@ -507,7 +522,10 @@ $('tool-result').parentElement.addEventListener('click', runReadTool);
 $('login-form').addEventListener('submit', login);
 $('logout').addEventListener('click', logout);
 if (accessToken) {
-  api('/api/auth/me').then(updateAuthState).catch(() => logout());
+  api('/api/auth/me').then(user => {
+    updateAuthState(user);
+    if (['operator', 'admin'].includes(user.role)) syncDetectedAlerts();
+  }).catch(() => logout());
 } else {
   updateAuthState(null);
 }

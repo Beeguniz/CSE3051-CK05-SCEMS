@@ -16,6 +16,7 @@ flowchart LR
     D[Detection + evaluator\napp/detection/]
     DB[(SQLite\ndata/scems.db)]
     DATA[Dataset V1.0\nCSV + Data Card]
+    DOCS[OpenAPI docs /docs]
 
     U --> W
     W -->|HTTP GET/PATCH/POST| API
@@ -26,7 +27,7 @@ flowchart LR
     R --> Q
     D --> DB
     D -. offline evaluation .-> DATA
-    API -. OpenAPI .-> DOCS[/docs]
+    API -.->|OpenAPI| DOCS
 ```
 
 ### Ranh giới trách nhiệm

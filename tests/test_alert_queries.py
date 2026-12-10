@@ -115,3 +115,23 @@ def test_room_statistics(sample_alert):
         x["room_id"] == "A101"
         for x in result
     )
+
+
+def test_sync_detected_alerts_is_idempotent(test_database):
+    from app.queries.alert_queries import sync_detected_alerts
+
+    events = [{
+        "room_id": "A101",
+        "event_type": "AC_WASTE",
+        "start_time": "2026-12-07T10:00:00+07:00",
+        "duration_minutes": 15,
+        "excess_energy_kwh": 0.75,
+    }]
+
+    first = sync_detected_alerts(events)
+    second = sync_detected_alerts(events)
+
+    assert first["created_count"] == 1
+    assert second["created_count"] == 0
+    assert second["skipped_count"] == 1
+    assert get_alert_summary()["total_alerts"] == 1

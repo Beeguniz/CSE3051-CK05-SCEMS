@@ -25,6 +25,8 @@ table { border-collapse:collapse; width:100%; } th,td { border-bottom:1px solid 
 .table-wrap { overflow-x: auto; }
 .table-wrap th, .table-wrap td { white-space: nowrap; }
 #waste-events { max-height: 320px; overflow: auto; }
+#alerts { max-height: 360px; overflow-y: auto; overflow-x: hidden; padding-right: 4px; scrollbar-gutter: stable; }
+#waste-rooms { max-height: 280px; overflow: auto; scrollbar-gutter: stable; }
 .control-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .control { display: grid; gap: 5px; width: fit-content; margin: 8px 0; color: var(--muted); font-size: 12px; font-weight: 700; }
 .control select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); }
