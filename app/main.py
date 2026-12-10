@@ -379,7 +379,14 @@ def assistant_weekly_summary(
         report = weekly_report(payload.week_start, payload.building_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return llm.generate_text("Tóm tắt báo cáo năng lượng tuần", report)
+    content = _authoritative_chat_content("weekly", {"weekly_report": report})
+    return {
+        "status": "ok",
+        "source": "deterministic_template",
+        "content": content,
+        "context": report,
+        "limitations": content["limitations"],
+    }
 
 
 @app.post("/api/assistant/alert-explanation")
@@ -538,6 +545,28 @@ def _buildings_from_question(question: str) -> list[str]:
     letters = re.findall(r"\btoa\s*([abc])\b", folded)
     codes.extend({"a": "B001", "b": "B002", "c": "B003"}[letter] for letter in letters)
     return list(dict.fromkeys(codes))
+
+
+def _building_for_topic(question: str, topic: str, fallback: str | None = None) -> str | None:
+    """Choose the building nearest a topic phrase in a multi-intent question."""
+    folded = _fold_chat_text(question)
+    mentions: list[tuple[int, str]] = []
+    for match in re.finditer(r"\b(b00[1-3])\b", folded):
+        mentions.append((match.start(), match.group(1).upper()))
+    for match in re.finditer(r"\btoa\s*([abc])\b", folded):
+        mentions.append((match.start(), {"a": "B001", "b": "B002", "c": "B003"}[match.group(1)]))
+    if not mentions:
+        return fallback
+    keywords = CHAT_TOPIC_KEYWORDS_FOLDED.get(topic, ())
+    topic_positions = [
+        folded.find(keyword) for keyword in keywords if folded.find(keyword) >= 0
+    ]
+    if not topic_positions:
+        return fallback
+    return min(
+        mentions,
+        key=lambda item: min(abs(item[0] - position) for position in topic_positions),
+    )[1]
 
 
 def _chat_intent(question: str) -> str:
@@ -727,6 +756,21 @@ def assistant_chat(
     topic = topics[0]
     mentioned_buildings = _buildings_from_question(payload.question)
     building_id = payload.building_id or (mentioned_buildings[0] if mentioned_buildings else None)
+    waste_building_id = payload.building_id or _building_for_topic(
+        payload.question, "waste", building_id
+    )
+    # Use the semantic planner for ambiguous/multi-scope questions only; simple
+    # questions stay fast while complex questions get model-based interpretation.
+    question_plan = (
+        llm.plan_question(payload.question)
+        if len(topics) > 1
+        or len(mentioned_buildings) > 1
+        else {}
+    )
+    for task in question_plan.get("tasks", []):
+        if task.get("topic") == "waste" and task.get("building_ids"):
+            waste_building_id = task["building_ids"][0]
+            break
     room_id = payload.room_id or _room_from_question(payload.question)
     intent = _chat_intent(payload.question)
     inferred_dates = _date_filters_from_question(payload.question)
@@ -742,6 +786,8 @@ def assistant_chat(
         "is_simulated_data": True,
         "filters": {**filters, "building_id": building_id, "room_id": room_id},
         "room_id": room_id,
+        "topic_building_ids": {"energy": building_id, "waste": waste_building_id},
+        "question_plan": question_plan,
     }
 
     if topic == "energy":
@@ -788,9 +834,9 @@ def assistant_chat(
             }
         else:
             context["waste"] = _cached_waste_summary(
-                _database_version(), filters["start_time"], filters["end_time"], building_id
+                _database_version(), filters["start_time"], filters["end_time"], waste_building_id
             )
-        if not building_id and not room_id:
+        if not waste_building_id and not room_id:
             context["waste_by_building"] = get_waste_by_building(
                 filters["start_time"], filters["end_time"]
             )
@@ -809,9 +855,10 @@ def assistant_chat(
     # additional backend facts instead of silently answering only the first one.
     if "waste" in topics and topic != "waste":
         context["waste"] = _cached_waste_summary(
-            _database_version(), filters["start_time"], filters["end_time"], building_id
+            _database_version(), filters["start_time"], filters["end_time"], waste_building_id
         )
-        if not building_id:
+        context["waste_building_id"] = waste_building_id
+        if not waste_building_id:
             context["waste_by_building"] = get_waste_by_building(
                 filters["start_time"], filters["end_time"]
             )
@@ -824,6 +871,7 @@ def assistant_chat(
         key: result.get(key, []) for key in ("summary", "findings", "recommendations", "limitations")
     }
     content = _authoritative_chat_content(topic, context)
+    scope_building_id = building_id
     if topic == "energy" and isinstance(context.get("waste_by_building"), list):
         ranked_waste = sorted(
             context["waste_by_building"],
@@ -842,7 +890,9 @@ def assistant_chat(
             content["recommendations"].append(
                 "Kiểm tra các phòng và loại sự kiện tại tòa nhà đứng đầu trước khi xử lý."
             )
-    elif topic == "energy" and "waste" in context and building_id:
+    elif topic == "energy" and "waste" in context and waste_building_id:
+        waste_scope_label = waste_building_id
+        building_id = waste_scope_label
         waste_items = [
             item for key, item in context["waste"].items()
             if key != "TOTAL"
@@ -868,7 +918,7 @@ def assistant_chat(
         "intent": intent,
         "question": payload.question,
         "scope": {
-            "building_id": building_id,
+            "building_id": scope_building_id,
             "building_ids": mentioned_buildings,
             "room_id": room_id,
             "filters": {key: value for key, value in filters.items() if value is not None},
