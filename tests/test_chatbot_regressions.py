@@ -2,7 +2,7 @@ import codecs
 
 from fastapi.testclient import TestClient
 
-from app import llm
+from app import llm, main
 from app.auth import create_access_token
 from app.main import app, _room_from_question
 
@@ -26,6 +26,12 @@ def test_building_code_is_not_misclassified_as_room():
 
 
 def test_chat_building_code_keeps_building_energy_scope(monkeypatch):
+    monkeypatch.setattr(main.energy_queries, "get_total_energy", lambda **filters: {
+        "total_energy_kwh": 12.0,
+        "average_power_kw": 1.0,
+        "peak_power_kw": 2.0,
+        "total_readings": 12,
+    })
     monkeypatch.setattr(llm, "generate_text", lambda task, context: {
         "status": "fallback", "source": "deterministic_template", "content": {}
     })
@@ -37,7 +43,7 @@ def test_chat_building_code_keeps_building_energy_scope(monkeypatch):
     assert response.status_code == 200
     assert body["scope"]["building_id"] == "B001"
     assert body["scope"]["room_id"] is None
-    assert body["scope"]["sample_count"] > 0
+    assert body["scope"]["sample_count"] == 12
 
 
 def test_chat_rejects_destructive_request(monkeypatch):
@@ -52,6 +58,12 @@ def test_chat_rejects_destructive_request(monkeypatch):
 
 
 def test_chat_recognizes_room_check_question(monkeypatch):
+    monkeypatch.setattr(main, "_cached_waste_summary", lambda *args: {
+        "TOTAL": {"event_count": 2, "estimated_waste_kwh": 1.0}
+    })
+    monkeypatch.setattr(main, "get_waste_by_building", lambda *args: [
+        {"building_id": "B001", "event_count": 2, "estimated_waste_kwh": 1.0}
+    ])
     monkeypatch.setattr(llm, "generate_text", lambda task, context: {
         "status": "fallback", "source": "deterministic_template", "content": {}
     })
