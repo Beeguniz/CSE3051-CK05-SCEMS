@@ -129,30 +129,39 @@ def get_daily_energy(
     )
 
     query = f"""
-        SELECT
-            SUBSTR(sr.timestamp, 1, 10) AS date,
-
-            SUM(sr.energy_kwh) AS total_energy_kwh,
-
-            AVG(sr.power_kw) AS average_power_kw,
-
-            MAX(sr.power_kw) AS peak_power_kw,
-
-            COUNT(*) AS total_readings
-
+        SELECT sr.timestamp, sr.energy_kwh, sr.power_kw
         FROM sensor_readings sr
-
         {where}
-
-        GROUP BY SUBSTR(sr.timestamp, 1, 10)
-
-        ORDER BY date;
     """
 
+    # Aggregate in Python to avoid SQLite temporary GROUP BY files on machines
+    # whose system drive is nearly full. The API layer caches this result.
+    daily: dict[str, dict[str, float | int]] = {}
     with get_connection() as conn:
-        rows = conn.execute(query, params).fetchall()
+        for row in conn.execute(query, params):
+            date = row["timestamp"][:10]
+            item = daily.setdefault(date, {
+                "date": date,
+                "total_energy_kwh": 0.0,
+                "power_sum": 0.0,
+                "peak_power_kw": 0.0,
+                "total_readings": 0,
+            })
+            item["total_energy_kwh"] += row["energy_kwh"]
+            item["power_sum"] += row["power_kw"]
+            item["peak_power_kw"] = max(item["peak_power_kw"], row["power_kw"])
+            item["total_readings"] += 1
 
-    return [dict(row) for row in rows]
+    return [
+        {
+            "date": date,
+            "total_energy_kwh": item["total_energy_kwh"],
+            "average_power_kw": item["power_sum"] / item["total_readings"],
+            "peak_power_kw": item["peak_power_kw"],
+            "total_readings": item["total_readings"],
+        }
+        for date, item in sorted(daily.items())
+    ]
 
 
 def get_room_energy(

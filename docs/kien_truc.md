@@ -195,20 +195,3 @@ flowchart TB
     Test[pytest + temporary SQLite] -. isolated test .-> FastAPI
     Test -. never resets .-> SQLite
 ```
-
-## 7. Cách render sơ đồ
-
-GitHub render trực tiếp các khối Mermaid trong file Markdown. Khi cần chèn vào
-Word/PDF, có thể mở file trên GitHub hoặc dùng Mermaid Live/mermaid-cli để
-export từng sơ đồ thành SVG/PNG. Bản export phải giữ tiêu đề, chú thích nguồn
-và nhãn `[MÔ PHỎNG]` đối với số liệu dataset.
-
-## 8. Danh sách sơ đồ cần đưa vào bài nộp
-
-- ERD database: bắt buộc, lấy từ schema thực tế.
-- Kiến trúc tổng thể: bắt buộc, phân biệt UI, API, query, detection và DB.
-- Sequence truy vấn năng lượng: nên có để chứng minh API chạy qua backend.
-- Luồng detection/evaluation: bắt buộc với đề tài AI/anomaly detection.
-- State diagram cảnh báo: nên có để chứng minh vòng đời và an toàn.
-- Deployment diagram local: nên có cho hướng dẫn chạy và demo.
-

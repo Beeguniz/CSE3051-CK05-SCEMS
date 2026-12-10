@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from app import db as db_module
 from app.db import get_connection
 from app.main import app
+from conftest import auth_headers
 
 
 def _seed_operational_rows(database_path, monkeypatch):
@@ -140,6 +141,7 @@ def test_waste_event_groups_consecutive_samples(test_database, monkeypatch):
 def test_alert_lifecycle_api(test_database, monkeypatch):
     monkeypatch.setattr(db_module, "DATABASE_PATH", test_database)
     client = TestClient(app)
+    client.headers.update(auth_headers())
     created = client.post(
         "/api/alerts",
         json={
@@ -172,6 +174,7 @@ def test_alert_lifecycle_api(test_database, monkeypatch):
 def test_alert_lifecycle_rejects_skipping_confirmation(test_database, monkeypatch):
     monkeypatch.setattr(db_module, "DATABASE_PATH", test_database)
     client = TestClient(app)
+    client.headers.update(auth_headers())
     created = client.post(
         "/api/alerts",
         json={

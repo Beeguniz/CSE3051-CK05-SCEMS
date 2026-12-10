@@ -1,5 +1,6 @@
 from app.automation import run_log
 from app.automation.weekly_report import run_weekly_report
+from conftest import auth_headers
 
 
 def test_weekly_report_is_idempotent(test_database, monkeypatch):
@@ -54,8 +55,10 @@ def test_automation_endpoint_returns_validation_error(test_database):
     from fastapi.testclient import TestClient
     from app.main import app
 
-    response = TestClient(app).post(
+    client = TestClient(app)
+    response = client.post(
         "/api/automation/weekly-report",
         json={"week_start": "not-a-date"},
+        headers=auth_headers(),
     )
     assert response.status_code == 422
