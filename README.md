@@ -131,7 +131,6 @@ Tests use temporary databases, do not require Ollama, and do not write to the pr
 - [Metric contract](docs/chi_so.md)
 - [Governance](docs/ho_so_quan_tri.md) and [ROI](docs/roi.md)
 - [Agent tools](docs/agent.md) and [automation](docs/automation.md)
-- [M10 narration script](docs/m10_thuyet_minh.md) and [M10 subtitles](docs/m10_subtitles.srt)
 
 ## Contribution workflow
 
