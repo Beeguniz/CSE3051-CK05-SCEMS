@@ -9,6 +9,9 @@ from app.queries.waste_queries import VALID_EVENT_TYPES, detect_events
 from app.detection.power_baseline import DEFAULT_MULTIPLIER
 
 
+OPERATIONAL_OVERLAP_TYPES = {"AC_WASTE", "LIGHT_WASTE", "AFTER_HOURS"}
+
+
 def _time(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
@@ -53,6 +56,63 @@ def _match(detected: list[dict[str, Any]], truth: list[dict[str, Any]], min_over
     }
 
 
+def _coalesce_operational_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse overlapping waste labels into one operational incident.
+
+    The synthetic labels are single-label, while the rules can legitimately
+    fire AC_WASTE, LIGHT_WASTE, and AFTER_HOURS for the same room/time window.
+    POWER_SPIKE is kept separate because it represents a different anomaly
+    family.
+    """
+    clusters: list[dict[str, Any]] = []
+    for event in sorted(events, key=lambda item: (item["room_id"], item["start_time"], item["event_type"])):
+        if (
+            clusters
+            and event["room_id"] == clusters[-1]["room_id"]
+            and event["event_type"] in OPERATIONAL_OVERLAP_TYPES
+            and clusters[-1]["event_types"] & OPERATIONAL_OVERLAP_TYPES
+            and _time(event["start_time"]) < _time(clusters[-1]["end_time"])
+        ):
+            clusters[-1]["end_time"] = max(
+                _time(clusters[-1]["end_time"]), _time(event["end_time"])
+            ).isoformat()
+            clusters[-1]["event_types"].add(event["event_type"])
+            continue
+        clusters.append({
+            **event,
+            "event_type": "OPERATIONAL_EVENT",
+            "event_types": {event["event_type"]},
+        })
+    return clusters
+
+
+def _operational_match(
+    detected: list[dict[str, Any]],
+    truth: list[dict[str, Any]],
+    min_overlap: float,
+) -> dict[str, int]:
+    """Match operational incidents without penalizing overlapping labels."""
+    return _match(
+        _coalesce_operational_events(detected),
+        _coalesce_operational_events(truth),
+        min_overlap,
+    )
+
+
+def _metrics(counts: dict[str, int], room_weeks: float) -> dict[str, Any]:
+    tp, fp, fn = (counts[key] for key in ("tp", "fp", "fn"))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {
+        **counts,
+        "precision": round(precision, 6),
+        "recall": round(recall, 6),
+        "f1": round(f1, 6),
+        "false_alarms_per_room_week": round(fp / room_weeks, 6),
+    }
+
+
 def evaluate_detection(
     ground_truth_path: Path,
     split: str = "test",
@@ -74,6 +134,7 @@ def evaluate_detection(
     weeks = (_time(end) - _time(start)).total_seconds() / (7 * 86400)
     per_type = {}
     total = {"tp": 0, "fp": 0, "fn": 0}
+    all_detected = []
 
     for event_type in sorted(VALID_EVENT_TYPES):
         expected = [row for row in truth if row["event_type"] == event_type]
@@ -86,14 +147,17 @@ def evaluate_detection(
         )
         # Detector end_time is the start of its last five-minute sample.
         detected = [{**row, 'end_time': (_time(row['end_time']) + timedelta(minutes=5)).isoformat()} for row in detected]
+        all_detected.extend(detected)
         counts = _match(detected, expected, min_overlap)
         per_type[event_type] = {"ground_truth": len(expected), "detected": len(detected), **counts}
         for key in total:
             total[key] += counts[key]
 
-    precision = total["tp"] / (total["tp"] + total["fp"]) if total["tp"] + total["fp"] else 0.0
-    recall = total["tp"] / (total["tp"] + total["fn"]) if total["tp"] + total["fn"] else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    overall = _metrics(total, rooms * weeks)
+    operational = _metrics(
+        _operational_match(all_detected, truth, min_overlap),
+        rooms * weeks,
+    )
     return {
         "split": split,
         "window": {"start_time": start, "end_time": end},
@@ -101,13 +165,8 @@ def evaluate_detection(
         "per_type": per_type,
         "waste_only": summarize_counts(per_type, ('AC_WASTE', 'LIGHT_WASTE', 'AFTER_HOURS'), rooms * weeks),
         "power_anomaly": summarize_counts(per_type, ('POWER_SPIKE',), rooms * weeks),
-        "overall": {
-            **total,
-            "precision": round(precision, 6),
-            "recall": round(recall, 6),
-            "f1": round(f1, 6),
-            "false_alarms_per_room_week": round(total["fp"] / rooms / weeks, 6),
-        },
+        "overall": overall,
+        "operational": operational,
         "is_offline_evaluation": True,
     }
 

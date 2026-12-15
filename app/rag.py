@@ -25,15 +25,12 @@ DEFAULT_THRESHOLD = 0.08
 SOURCE_FILES = (
     "AGENTS.md",
     "spec.md",
-    "docs/SRS.md",
-    "docs/kien_truc.md",
-    "docs/chi_so.md",
-    "docs/data_card.md",
-    "docs/agent.md",
-    "docs/automation.md",
-    "docs/ho_so_quan_tri.md",
-    "docs/roi.md",
-    "docs/huong_dan_su_dung.md",
+    "docs/01_SRS_va_dac_ta.md",
+    "docs/02_kien_truc_ERD_API.md",
+    "docs/03_dataset_va_chat_luong.md",
+    "docs/04_kiem_thu_va_danh_gia.md",
+    "docs/05_AI_M7_M8_M9.md",
+    "docs/06_governance_ROI_truy_vet.md",
 )
 STOPWORDS = set("là và có cho của trong theo một những các với được hiện tại hãy như nào bao nhiêu gì".split())
 

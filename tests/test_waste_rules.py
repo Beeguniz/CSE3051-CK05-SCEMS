@@ -15,8 +15,8 @@ def test_after_hours_consistent_across_detection_paths(monkeypatch, occupied, sc
             for minute in (0, 5)]
     monkeypatch.setattr(waste, 'get_sensor_data', lambda **kwargs: rows)
     monkeypatch.setattr(waste, 'is_spike', lambda row, multiplier: False)
-    single = waste.detect_events('AFTER_HOURS')
-    combined = waste.detect_all_events()['AFTER_HOURS']
+    single = waste.detect_events('AFTER_HOURS', min_duration_minutes=10)
+    combined = waste.detect_all_events(min_duration_minutes=10)['AFTER_HOURS']
     assert single == combined
     assert len(single) == expected
     if expected:
@@ -38,3 +38,32 @@ def test_single_sample_spike_and_explicit_duration(monkeypatch):
     assert waste.detect_events('POWER_SPIKE', min_duration_minutes=10) == []
     assert waste.detect_events('POWER_SPIKE', power_spike_factor=8) == []
     assert waste.detect_all_events(power_spike_factor=8)['POWER_SPIKE'] == []
+
+
+def test_after_hours_uses_longer_default_persistence(monkeypatch):
+    rows = [dict(room_id='A101', building_id='B001',
+                 timestamp=f'2026-11-09T00:{minute:02}:00+07:00',
+                 sensor_status='OK', power_kw=4, occupancy_count=0,
+                 scheduled=0, ac_on=1, light_on=0,
+                 ac_kw=3, light_kw=.6, base_kw=.1, installed_total_kw=4.1)
+            for minute in range(0, 40, 5)]
+    monkeypatch.setattr(waste, 'get_sensor_data', lambda **kwargs: rows)
+    monkeypatch.setattr(waste, 'is_spike', lambda row, multiplier: False)
+
+    # Eight samples represent 40 minutes. The default AFTER_HOURS threshold
+    # is intentionally stricter than the 10-minute direct-waste threshold.
+    assert len(waste.detect_events('AFTER_HOURS')) == 1
+    assert waste.detect_events('AFTER_HOURS', min_duration_minutes=45) == []
+
+
+def test_after_hours_requires_defined_night_window(monkeypatch):
+    rows = [dict(room_id='A101', building_id='B001',
+                 timestamp=f'2026-11-09T12:{minute:02}:00+07:00',
+                 sensor_status='OK', power_kw=4, occupancy_count=0,
+                 scheduled=0, ac_on=1, light_on=0,
+                 ac_kw=3, light_kw=.6, base_kw=.1, installed_total_kw=4.1)
+            for minute in range(0, 60, 5)]
+    monkeypatch.setattr(waste, 'get_sensor_data', lambda **kwargs: rows)
+    monkeypatch.setattr(waste, 'is_spike', lambda row, multiplier: False)
+
+    assert waste.detect_events('AFTER_HOURS') == []

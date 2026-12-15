@@ -15,6 +15,7 @@ Sampling interval: 5 minutes.
 """
 
 from collections import defaultdict
+from datetime import datetime
 from functools import lru_cache
 from threading import RLock
 
@@ -24,6 +25,14 @@ from app.detection.power_baseline import is_spike, DEFAULT_MULTIPLIER, DEFAULT_M
 
 INTERVAL_MINUTES = 5
 MIN_EVENT_MINUTES = 10
+# AFTER_HOURS is an operational indicator and needs a longer persistence
+# window than direct AC/LIGHT waste signals to avoid schedule-boundary noise.
+MIN_EVENT_MINUTES_BY_TYPE = {
+    "AC_WASTE": MIN_EVENT_MINUTES,
+    "LIGHT_WASTE": MIN_EVENT_MINUTES,
+    "AFTER_HOURS": 40,
+    "POWER_SPIKE": DEFAULT_MINUTES,
+}
 # Compatibility name: now a robust deviation multiplier, not installed-power ratio.
 POWER_SPIKE_FACTOR = DEFAULT_MULTIPLIER
 
@@ -34,6 +43,10 @@ VALID_EVENT_TYPES = {
     "POWER_SPIKE",
 }
 _DETECTION_CACHE_LOCK = RLock()
+
+
+def _default_min_duration(event_type):
+    return MIN_EVENT_MINUTES_BY_TYPE[event_type]
 
 
 def _database_cache_key():
@@ -153,6 +166,15 @@ def _is_valid(row):
     )
 
 
+def _is_after_hours(row):
+    """Return true only for unscheduled activity in the defined night window."""
+    hour = datetime.fromisoformat(row["timestamp"]).hour
+    return (
+        row["scheduled"] == 0
+        and (hour >= 18 or hour < 6)
+    )
+
+
 def _get_candidates(
     event_type,
     start_time=None,
@@ -204,7 +226,7 @@ def _get_candidates(
         elif event_type == "AFTER_HOURS":
 
             detected = (
-                row["scheduled"] == 0
+                _is_after_hours(row)
                 and row["occupancy_count"] == 0
                 and (
                     row["ac_on"] == 1
@@ -374,9 +396,8 @@ def detect_events(
 
     return group_waste_events(
         candidates,
-        min_duration_minutes if min_duration_minutes is not None else (
-            DEFAULT_MINUTES if event_type == 'POWER_SPIKE' else MIN_EVENT_MINUTES
-        )
+        min_duration_minutes if min_duration_minutes is not None
+        else _default_min_duration(event_type)
     )
 
 
@@ -404,7 +425,7 @@ def detect_all_events(
         checks = {
             "AC_WASTE": row["ac_on"] == 1 and row["occupancy_count"] == 0,
             "LIGHT_WASTE": row["light_on"] == 1 and row["occupancy_count"] == 0,
-            "AFTER_HOURS": row["scheduled"] == 0 and row["occupancy_count"] == 0 and (row["ac_on"] == 1 or row["light_on"] == 1),
+            "AFTER_HOURS": _is_after_hours(row) and row["occupancy_count"] == 0 and (row["ac_on"] == 1 or row["light_on"] == 1),
             "POWER_SPIKE": is_spike(row, power_spike_factor),
         }
         estimated = {
@@ -422,9 +443,11 @@ def detect_all_events(
                 })
 
     return {
-        event_type: group_waste_events(rows, min_duration_minutes if min_duration_minutes is not None else (
-            DEFAULT_MINUTES if event_type == 'POWER_SPIKE' else MIN_EVENT_MINUTES
-        ))
+        event_type: group_waste_events(
+            rows,
+            min_duration_minutes if min_duration_minutes is not None
+            else _default_min_duration(event_type),
+        )
         for event_type, rows in candidates.items()
     }
 

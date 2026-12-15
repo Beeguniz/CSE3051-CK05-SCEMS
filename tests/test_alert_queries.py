@@ -135,3 +135,34 @@ def test_sync_detected_alerts_is_idempotent(test_database):
     assert second["created_count"] == 0
     assert second["skipped_count"] == 1
     assert get_alert_summary()["total_alerts"] == 1
+
+
+def test_sync_detected_alerts_coalesces_overlapping_waste_events(test_database):
+    from app.queries.alert_queries import sync_detected_alerts
+
+    events = [
+        {
+            "room_id": "A101",
+            "event_type": "AC_WASTE",
+            "start_time": "2026-12-07T10:00:00+07:00",
+            "duration_minutes": 30,
+            "excess_energy_kwh": 1.2,
+        },
+        {
+            "room_id": "A101",
+            "event_type": "LIGHT_WASTE",
+            "start_time": "2026-12-07T10:05:00+07:00",
+            "duration_minutes": 20,
+            "excess_energy_kwh": 0.2,
+        },
+    ]
+
+    result = sync_detected_alerts(events)
+
+    assert result["created_count"] == 1
+    assert result["coalesced_count"] == 1
+    assert get_alert_summary()["total_alerts"] == 1
+    alert = get_alert_by_id(result["alert_ids"][0])
+    assert "AC_WASTE" in alert["description"]
+    assert "LIGHT_WASTE" in alert["description"]
+    assert alert["severity"] == "HIGH"

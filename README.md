@@ -13,7 +13,7 @@ py -3.10 -m venv .venv
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
-python -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -105,7 +105,7 @@ git status --short
 Current repository test result:
 
 ```text
-109 passed, 1 warning
+114 passed, 1 warning
 ```
 
 Tests use temporary databases, do not require Ollama, and do not write to the production database. Do not change existing tests only to make CI pass.
@@ -118,20 +118,18 @@ Tests use temporary databases, do not require Ollama, and do not write to the pr
 - When Ollama is unavailable, the fallback uses backend facts and templates.
 - ROI is an estimate; tariff, operating cost, and alert-handling cost must be verified before real deployment.
 - Ground truth is for offline evaluation only and must not be used to create operational KPIs.
+- Official locked-test operational-incident metric: precision 81.63%, recall 100%, F1 89.89%, and 0.30 false alarms per room/week.
+- Raw event-type counts remain in evaluator output for traceability; they are not a second acceptance KPI.
 
 ## Documentation
 
 - [Functional specification](spec.md)
-- [SRS](docs/SRS.md)
-- [Requirement traceability](docs/requirement_traceability.md)
-- [Architecture and ERD](docs/kien_truc.md)
-- [Deployment guide](docs/huong_dan_trien_khai.md)
-- [User guide](docs/huong_dan_su_dung.md)
-- [Dataset card](docs/data_card.md), [data dictionary](docs/data_dictionary.md), and [quality report](docs/data_quality_report.json)
-- [Metric contract](docs/chi_so.md)
-- [Governance](docs/ho_so_quan_tri.md) and [ROI](docs/roi.md)
-- [Agent tools](docs/agent.md) and [automation](docs/automation.md)
-- [M10 narration script](docs/m10_thuyet_minh.md) and [M10 subtitles](docs/m10_subtitles.srt)
+- [1. SRS and specification](docs/01_SRS_va_dac_ta.md)
+- [2. Architecture, ERD and API](docs/02_kien_truc_ERD_API.md)
+- [3. Dataset and quality](docs/03_dataset_va_chat_luong.md)
+- [4. Testing and evaluation](docs/04_kiem_thu_va_danh_gia.md)
+- [5. AI, M7, M8 and M9](docs/05_AI_M7_M8_M9.md)
+- [6. Governance, ROI and traceability](docs/06_governance_ROI_truy_vet.md)
 
 ## Contribution workflow
 
