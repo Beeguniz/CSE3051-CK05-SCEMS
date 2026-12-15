@@ -46,6 +46,9 @@ DETECTION_SEVERITIES = {
     "POWER_SPIKE": "CRITICAL",
 }
 
+OPERATIONAL_OVERLAP_TYPES = {"AC_WASTE", "LIGHT_WASTE", "AFTER_HOURS"}
+SEVERITY_RANK = {"LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
+
 
 # =========================================================
 # VALIDATION
@@ -220,29 +223,45 @@ def sync_detected_alerts(events, detected_by="RULE_BASED"):
     detected_by = validate_required_text(detected_by, "detected_by")
     created = []
     skipped = 0
+    coalesced_events = _coalesce_operational_events(events)
     conn = get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        for event in events:
+        for event in coalesced_events:
             event_type = validate_required_text(event.get("event_type"), "event_type")
             room_id = validate_required_text(event.get("room_id"), "room_id")
             start_time = validate_required_text(event.get("start_time"), "start_time")
             validate_datetime(start_time, "start_time")
+            duration = max(1, int(event.get("duration_minutes") or 1))
+            end_time = (datetime.fromisoformat(start_time) + timedelta(minutes=duration)).isoformat()
+            existing_types = (
+                OPERATIONAL_OVERLAP_TYPES
+                if event_type in OPERATIONAL_OVERLAP_TYPES
+                else {event_type}
+            )
+            placeholders = ", ".join("?" for _ in existing_types)
             existing = conn.execute(
-                """
+                f"""
                 SELECT alert_id FROM alerts
-                WHERE room_id = ? AND event_type = ? AND start_time = ?
+                WHERE room_id = ?
+                  AND event_type IN ({placeholders})
+                  AND start_time < ?
+                  AND COALESCE(end_time, start_time) > ?
                 """,
-                (room_id, event_type, start_time),
+                (room_id, *sorted(existing_types), end_time, start_time),
             ).fetchone()
             if existing is not None:
                 skipped += 1
                 continue
-            duration = max(1, int(event.get("duration_minutes") or 1))
-            end_time = (datetime.fromisoformat(start_time) + timedelta(minutes=duration)).isoformat()
             severity = DETECTION_SEVERITIES.get(event_type, "MEDIUM")
+            event_types = event.get("event_types", [event_type])
+            if event_types:
+                severity = max(
+                    (DETECTION_SEVERITIES.get(item, "MEDIUM") for item in event_types),
+                    key=lambda item: SEVERITY_RANK[item],
+                )
             description = (
-                f"Detected {event_type}; duration={duration} minutes; "
+                f"Detected {', '.join(event_types)}; duration={duration} minutes; "
                 f"estimated_waste_kwh={event.get('excess_energy_kwh', 0)}."
             )
             cursor = conn.execute(
@@ -261,7 +280,56 @@ def sync_detected_alerts(events, detected_by="RULE_BASED"):
         raise
     finally:
         conn.close()
-    return {"created_count": len(created), "skipped_count": skipped, "alert_ids": created}
+    return {
+        "created_count": len(created),
+        "skipped_count": skipped,
+        "coalesced_count": len(events) - len(coalesced_events),
+        "alert_ids": created,
+    }
+
+
+def _coalesce_operational_events(events):
+    """Merge overlapping waste detections into one operational alert."""
+    clusters = []
+    for event in sorted(
+        events,
+        key=lambda item: (item.get("room_id", ""), item.get("start_time", ""), item.get("event_type", "")),
+    ):
+        event_type = validate_required_text(event.get("event_type"), "event_type")
+        if (
+            clusters
+            and event.get("room_id") == clusters[-1].get("room_id")
+            and event_type in OPERATIONAL_OVERLAP_TYPES
+            and clusters[-1]["event_types"] & OPERATIONAL_OVERLAP_TYPES
+            and datetime.fromisoformat(event["start_time"]) < datetime.fromisoformat(clusters[-1]["end_time"])
+        ):
+            clusters[-1]["end_time"] = max(
+                datetime.fromisoformat(clusters[-1]["end_time"]),
+                datetime.fromisoformat(event["start_time"])
+                + timedelta(minutes=max(1, int(event.get("duration_minutes") or 1))),
+            ).isoformat()
+            clusters[-1]["duration_minutes"] = max(
+                clusters[-1]["duration_minutes"],
+                int(event.get("duration_minutes") or 1),
+            )
+            clusters[-1]["event_types"].add(event_type)
+            clusters[-1]["excess_energy_kwh"] += float(event.get("excess_energy_kwh") or 0)
+            continue
+        duration = max(1, int(event.get("duration_minutes") or 1))
+        end_time = (
+            datetime.fromisoformat(event["start_time"]) + timedelta(minutes=duration)
+        ).isoformat()
+        clusters.append({
+            **event,
+            "event_type": event_type,
+            "event_types": {event_type},
+            "end_time": end_time,
+            "duration_minutes": duration,
+            "excess_energy_kwh": float(event.get("excess_energy_kwh") or 0),
+        })
+    for cluster in clusters:
+        cluster["event_types"] = sorted(cluster["event_types"])
+    return clusters
 
 
 # =========================================================

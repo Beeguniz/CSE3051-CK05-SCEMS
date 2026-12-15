@@ -100,7 +100,7 @@ one request must be rejected and logged.
 
 ## 6. Acceptance evidence
 
-The release candidate is accepted only when `python -m pytest -q` is green,
+The release candidate is accepted only when `.venv\\Scripts\\python.exe -m pytest -q` is green,
 the dashboard can be opened from the documented URL, `/docs` exposes the API,
 the local-LLM and fallback paths have been demonstrated, and the PR/release
 checklists are complete. Offline detector metrics and ROI assumptions must be
