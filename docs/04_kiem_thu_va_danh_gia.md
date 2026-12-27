@@ -1,5 +1,7 @@
 # 4. Kiểm thử và đánh giá
 
+> Cập nhật bàn giao: ma trận test bao phủ Auth/RBAC, energy/occupancy, waste/alerts, Assistant/RAG, sensor fault, MFA và agent confirmation.
+
 **Phiên bản:** 1.2
 **Ngày cập nhật:** 15/12/2026
 **Trạng thái:** Bản hiện hành dùng cho nghiệm thu
@@ -112,3 +114,12 @@ Token là chỉ số tải và hiệu năng, không phải chi phí tiền thậ
 - Không có cảnh báo trùng sau khi đồng bộ lặp lại.
 - AI có nguồn, giới hạn và không điều khiển thiết bị.
 - Bộ câu hỏi AI có bằng chứng về scope, latency, token và fallback.
+
+## 4.9 Kiểm thử lỗi cảm biến
+
+- Bản ghi có `sensor_status` khác `OK` không tạo `AC_WASTE`, `LIGHT_WASTE` hoặc
+  `AFTER_HOURS`, kể cả khi `occupancy_count = 0` và thiết bị đang bật.
+- Các bản ghi lỗi liên tiếp được gom thành `SENSOR_FAULT`.
+- KPI năng lượng và hiện diện chỉ dùng bản ghi có `sensor_status = OK`.
+- Cảnh báo `SENSOR_FAULT` yêu cầu người vận hành kiểm tra cảm biến trước khi
+  kết luận có lãng phí năng lượng.

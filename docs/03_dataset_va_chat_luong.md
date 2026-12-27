@@ -1,5 +1,7 @@
 # 3. Dataset và chất lượng dữ liệu
 
+> Cập nhật bàn giao: chỉ bản ghi `sensor_status = OK` được dùng cho KPI; `MISSING`, `INVALID`, `STALE` và `OCCUPANCY_FAULT` được phân loại `SENSOR_FAULT`.
+
 **Phiên bản:** 1.2
 **Ngày cập nhật:** 15/12/2026
 **Trạng thái:** Bản hiện hành dùng cho nghiệm thu

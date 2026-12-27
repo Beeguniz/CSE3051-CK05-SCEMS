@@ -1,5 +1,7 @@
 # 6. Governance, ROI và truy vết
 
+> Cập nhật bàn giao: ba lớp bảo mật gồm token/RBAC, HTTPS/security headers và MFA TOTP; secret, khóa TLS, mã MFA không được commit.
+
 **Phiên bản:** 1.1
 **Ngày cập nhật:** 15/12/2026
 **Trạng thái:** Bản hiện hành dùng cho nghiệm thu

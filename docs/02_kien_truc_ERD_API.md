@@ -1,5 +1,7 @@
 # 2. Kiến trúc, ERD và API
 
+> Cập nhật bàn giao: bổ sung login/logout/me, thu hồi token, MFA TOTP, HTTPS và confirmation gate cho mọi thao tác ghi từ AI/agent.
+
 **Phiên bản:** 1.2
 **Ngày cập nhật:** 15/12/2026
 **Trạng thái:** Bản hiện hành dùng cho nghiệm thu

@@ -1,5 +1,7 @@
 # 1. SRS và đặc tả SCEMS
 
+> Cập nhật bàn giao: API xác thực, token có thời hạn, MFA TOTP cho admin khi cấu hình, HTTPS/security headers và quy tắc loại bản ghi cảm biến lỗi khỏi KPI.
+
 **Phiên bản:** 1.2  
 **Ngày cập nhật:** 15/12/2026  
 **Mã đề tài:** CK05 - Smart Campus Energy Management System  
@@ -234,3 +236,12 @@ Bản đặc tả này được đối chiếu với:
 - `docs/04_kiem_thu_va_danh_gia.md` - kiểm thử và KPI.
 - `docs/05_AI_M7_M8_M9.md` - AI và các module mở rộng.
 - `docs/06_governance_ROI_truy_vet.md` - governance, ROI và truy vết.
+
+## 1.12 Xử lý lỗi cảm biến
+
+Khi `sensor_status` khác `OK` (ví dụ `MISSING`, `INVALID`, `STALE` hoặc
+`OCCUPANCY_FAULT`), hệ thống không được dùng `occupancy_count = 0` để suy ra
+`AC_WASTE`, `LIGHT_WASTE` hoặc `AFTER_HOURS`. Các mẫu này được loại khỏi KPI
+năng lượng/hiện diện và được gom thành sự kiện `SENSOR_FAULT` để người vận hành
+kiểm tra cảm biến. Cảnh báo lỗi cảm biến có mức `HIGH`, không chứa ước tính
+lãng phí và vẫn đi qua vòng đời `OPEN -> ACKNOWLEDGED -> RESOLVED`.
