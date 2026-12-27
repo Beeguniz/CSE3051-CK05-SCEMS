@@ -14,7 +14,7 @@ import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request as FastAPIRequest
 from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
@@ -45,7 +45,7 @@ app.mount("/dashboard", StaticFiles(directory=WEB_DIR, html=True), name="dashboa
 
 
 @app.middleware("http")
-async def security_headers(request: Request, call_next):
+async def security_headers(request: FastAPIRequest, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -671,7 +671,7 @@ def _display_metric(value: Any, digits: int = 2) -> str:
     if value is None:
         return "chưa có dữ liệu"
     if isinstance(value, (int, float)):
-        return f"{value:.{digits}f}"
+        return f"{value:.{digits}f}".rstrip("0").rstrip(".")
     return str(value)
 
 
@@ -994,6 +994,12 @@ def assistant_chat(
             f"công suất đỉnh: {_display_metric(energy.get('peak_power_kw'))} kW."
         )
         content["findings"] = [f"Số mẫu đo: {energy.get('total_readings', 0)}."]
+        if "waste" in context and context.get("waste_building_id"):
+            waste_total = context.get("waste", {}).get("TOTAL", {})
+            content["summary"] += (
+                f" Waste scope {context['waste_building_id']}: "
+                f"{waste_total.get('event_count', 0)} event(s)."
+            )
 
     return {
         "status": result.get("status", "ok"),
