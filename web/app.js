@@ -1,15 +1,16 @@
 const $ = id => document.getElementById(id);
-const eventTypes = ['AC_WASTE', 'LIGHT_WASTE', 'AFTER_HOURS', 'POWER_SPIKE'];
+const eventTypes = ['AC_WASTE', 'LIGHT_WASTE', 'AFTER_HOURS', 'POWER_SPIKE', 'SENSOR_FAULT'];
 const pageSize = 10;
 let filters = new URLSearchParams();
 let rooms = [];
 let roomId = '';
 let alertOffset = 0;
 let alertChangePending = false;
+let lastChatScope = {};
 let reportParams;
 let dashboardGeneration = 0;
 const requests = new Map();
-let accessToken = localStorage.getItem('scems_access_token') || '';
+let accessToken = sessionStorage.getItem('scems_access_token') || '';
 let lastChatTopics = [];
 
 function defer(task) {
@@ -75,10 +76,10 @@ async function login(event) {
     const result = await api('/api/auth/login', null, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: $('login-username').value, password: $('login-password').value }),
+      body: JSON.stringify({ username: $('login-username').value, password: $('login-password').value, otp: $('login-otp').value || null }),
     });
     accessToken = result.access_token;
-    localStorage.setItem('scems_access_token', accessToken);
+    sessionStorage.setItem('scems_access_token', accessToken);
     updateAuthState(result.user);
     if (['operator', 'admin'].includes(result.user.role)) syncDetectedAlerts();
     message('login-hint', 'Đăng nhập thành công.');
@@ -103,7 +104,7 @@ async function syncDetectedAlerts() {
 
 function logout() {
   accessToken = '';
-  localStorage.removeItem('scems_access_token');
+  sessionStorage.removeItem('scems_access_token');
   updateAuthState(null);
   message('login-hint', 'Đã đăng xuất.');
 }
@@ -396,7 +397,13 @@ async function askChat(event) {
   button.disabled = true;
   message('chat-result', 'Đang phân tích câu hỏi…');
   $('chat-hint').textContent = '';
-  const payload = { question, ...Object.fromEntries(filters), context_topics: lastChatTopics };
+  const payload = {
+    question,
+    ...Object.fromEntries(filters),
+    context_topics: lastChatTopics,
+    context_building_id: lastChatScope.building_id || null,
+    context_room_id: lastChatScope.room_id || null,
+  };
   if (/báo cáo tuần|weekly/.test(question.toLowerCase()) && $('from-date').value) {
     payload.week_start = `${$('from-date').value}T00:00:00`;
   }
@@ -406,6 +413,7 @@ async function askChat(event) {
       body: JSON.stringify(payload),
     });
     lastChatTopics = Array.isArray(result.topics) ? result.topics : lastChatTopics;
+    lastChatScope = result.scope || lastChatScope;
     renderChat(result);
   } catch (error) {
     message('chat-result', `Không thể trả lời. ${error.message}`, true);

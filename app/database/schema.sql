@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS sensor_readings (
         CHECK (light_on IN (0, 1)),
 
     sensor_status TEXT NOT NULL
-        CHECK (sensor_status = 'OK'),
+        CHECK (sensor_status IN ('OK', 'MISSING', 'INVALID', 'STALE', 'OCCUPANCY_FAULT')),
 
     PRIMARY KEY (room_id, timestamp),
 

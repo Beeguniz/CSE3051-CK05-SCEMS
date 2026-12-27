@@ -166,3 +166,21 @@ def test_sync_detected_alerts_coalesces_overlapping_waste_events(test_database):
     assert "AC_WASTE" in alert["description"]
     assert "LIGHT_WASTE" in alert["description"]
     assert alert["severity"] == "HIGH"
+
+
+def test_sync_sensor_fault_creates_high_alert_without_waste_claim(test_database):
+    from app.queries.alert_queries import sync_detected_alerts
+
+    result = sync_detected_alerts([{
+        "room_id": "A101",
+        "event_type": "SENSOR_FAULT",
+        "sensor_status": "OCCUPANCY_FAULT",
+        "start_time": "2026-12-07T10:00:00+07:00",
+        "duration_minutes": 10,
+        "excess_energy_kwh": 0,
+    }])
+
+    alert = get_alert_by_id(result["alert_ids"][0])
+    assert result["created_count"] == 1
+    assert alert["severity"] == "HIGH"
+    assert "occupancy is not trusted" in alert["description"]

@@ -55,6 +55,8 @@ WITH occupancy_data AS (
         ON sr.room_id = s.room_id
         AND sr.timestamp >= s.start_time
         AND sr.timestamp < s.end_time
+
+    WHERE sr.sensor_status = 'OK'
 )
 """
 

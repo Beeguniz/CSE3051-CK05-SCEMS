@@ -39,6 +39,9 @@ def _build_filters(
     conditions = []
     params = []
 
+    # Faulty readings must not contaminate energy KPIs.
+    conditions.append("sr.sensor_status = 'OK'")
+
     if start_time is not None:
         conditions.append("sr.timestamp >= ?")
         params.append(start_time)

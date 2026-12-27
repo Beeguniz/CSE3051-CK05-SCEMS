@@ -1,6 +1,21 @@
 from app import llm
 
 
+class _Response:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        import json
+        return json.dumps(self.body).encode("utf-8")
+
+
 def context():
     return {
         "is_simulated_data": True,
@@ -70,6 +85,33 @@ def test_settings_use_safe_defaults(monkeypatch):
     assert settings.base_url == llm.DEFAULT_BASE_URL
     assert settings.model == llm.DEFAULT_MODEL
     assert settings.temperature == llm.DEFAULT_TEMPERATURE
+
+
+def test_ollama_metadata_keeps_tokens_latency_and_runtime_settings(monkeypatch):
+    monkeypatch.setattr(llm, "urlopen", lambda request, timeout: _Response({
+        "response": "{}",
+        "prompt_eval_count": 51,
+        "eval_count": 134,
+        "load_duration": 5_000_000,
+        "prompt_eval_duration": 2_000_000,
+        "eval_duration": 3_000_000,
+    }))
+    llm.call_ollama("test prompt")
+    metrics = llm.get_last_call_metadata()
+    assert metrics["prompt_tokens"] == 51
+    assert metrics["output_tokens"] == 134
+    assert metrics["total_tokens"] == 185
+    assert metrics["temperature"] == 0.2
+    assert metrics["cost_usd"] == 0.0
+    assert metrics["latency_ms"] >= 0
+
+
+def test_fallback_exposes_zero_cost_metrics(monkeypatch):
+    monkeypatch.setattr(llm, "call_ollama", lambda *args, **kwargs: (_ for _ in ()).throw(llm.LLMUnavailable("offline")))
+    result = llm.generate_text("energy", context())
+    assert result["llm_metrics"]["metric_source"] == "local_fallback"
+    assert result["llm_metrics"]["cost_usd"] == 0.0
+    assert result["llm_metrics"]["prompt_tokens"] is None
 
 
 def test_question_planner_validates_structured_tasks(monkeypatch):

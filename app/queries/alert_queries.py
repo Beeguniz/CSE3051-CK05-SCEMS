@@ -44,6 +44,7 @@ DETECTION_SEVERITIES = {
     "LIGHT_WASTE": "MEDIUM",
     "AFTER_HOURS": "MEDIUM",
     "POWER_SPIKE": "CRITICAL",
+    "SENSOR_FAULT": "HIGH",
 }
 
 OPERATIONAL_OVERLAP_TYPES = {"AC_WASTE", "LIGHT_WASTE", "AFTER_HOURS"}
@@ -260,10 +261,17 @@ def sync_detected_alerts(events, detected_by="RULE_BASED"):
                     (DETECTION_SEVERITIES.get(item, "MEDIUM") for item in event_types),
                     key=lambda item: SEVERITY_RANK[item],
                 )
-            description = (
-                f"Detected {', '.join(event_types)}; duration={duration} minutes; "
-                f"estimated_waste_kwh={event.get('excess_energy_kwh', 0)}."
-            )
+            if "SENSOR_FAULT" in event_types:
+                description = (
+                    f"Sensor fault detected ({event.get('sensor_status', 'NON_OK')}); "
+                    f"occupancy is not trusted, so AC/LIGHT waste was not inferred; "
+                    f"duration={duration} minutes."
+                )
+            else:
+                description = (
+                    f"Detected {', '.join(event_types)}; duration={duration} minutes; "
+                    f"estimated_waste_kwh={event.get('excess_energy_kwh', 0)}."
+                )
             cursor = conn.execute(
                 """
                 INSERT INTO alerts (
