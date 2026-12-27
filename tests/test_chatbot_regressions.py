@@ -73,3 +73,8 @@ def test_chat_recognizes_room_check_question(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["topic"] == "waste"
+
+
+def test_natural_language_energy_consumption_question_is_in_scope():
+    assert main._chat_topics("Tòa nhà B đang tiêu thụ bao nhiêu") == ["energy"]
+    assert main._building_from_question("Tòa nhà B đang tiêu thụ bao nhiêu") == "B002"

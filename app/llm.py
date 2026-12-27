@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass, replace
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -20,6 +21,8 @@ DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_KEEP_ALIVE = "10m"
 DEFAULT_PLANNER_TIMEOUT_SECONDS = 5.0
+
+_last_call_metadata: dict[str, Any] | None = None
 
 
 class LLMUnavailable(RuntimeError):
@@ -80,7 +83,9 @@ def _endpoint(settings: LLMSettings) -> str:
 
 
 def call_ollama(prompt: str, settings: LLMSettings | None = None) -> str:
+    global _last_call_metadata
     settings = settings or LLMSettings.from_environment()
+    started = time.perf_counter()
     payload = json.dumps(
         {
             "model": settings.model,
@@ -109,7 +114,37 @@ def call_ollama(prompt: str, settings: LLMSettings | None = None) -> str:
     text = body.get("response")
     if not isinstance(text, str) or not text.strip():
         raise LLMUnavailable("Ollama returned an empty response")
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+    _last_call_metadata = {
+        "model": settings.model,
+        "temperature": settings.temperature,
+        "timeout_seconds": settings.timeout_seconds,
+        "keep_alive": os.getenv("SCEMS_LLM_KEEP_ALIVE", DEFAULT_KEEP_ALIVE),
+        "latency_ms": elapsed_ms,
+        "prompt_tokens": body.get("prompt_eval_count"),
+        "output_tokens": body.get("eval_count"),
+        "total_tokens": (
+            (body.get("prompt_eval_count") or 0) + (body.get("eval_count") or 0)
+            if isinstance(body.get("prompt_eval_count"), int)
+            and isinstance(body.get("eval_count"), int)
+            else None
+        ),
+        "load_duration_ms": _ns_to_ms(body.get("load_duration")),
+        "prompt_eval_duration_ms": _ns_to_ms(body.get("prompt_eval_duration")),
+        "eval_duration_ms": _ns_to_ms(body.get("eval_duration")),
+        "num_predict": 300,
+        "cost_usd": 0.0,
+        "metric_source": "ollama_response",
+    }
     return text.strip()
+
+
+def _ns_to_ms(value: Any) -> float | None:
+    return round(value / 1_000_000, 2) if isinstance(value, (int, float)) else None
+
+
+def get_last_call_metadata() -> dict[str, Any] | None:
+    return dict(_last_call_metadata) if _last_call_metadata else None
 
 
 def plan_question(question: str) -> dict[str, Any]:
@@ -228,17 +263,36 @@ def deterministic_fallback(context: dict[str, Any], reason: str) -> dict[str, An
 
 def generate_text(task: str, context: dict[str, Any]) -> dict[str, Any]:
     """Generate an explanation, falling back without failing the API."""
+    global _last_call_metadata
+    _last_call_metadata = None
+    started = time.perf_counter()
+    settings = LLMSettings.from_environment()
+
+    def fallback_with_metrics(result: dict[str, Any]) -> dict[str, Any]:
+        result["llm_metrics"] = {
+            "model": settings.model,
+            "temperature": settings.temperature,
+            "timeout_seconds": settings.timeout_seconds,
+            "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+            "prompt_tokens": None,
+            "output_tokens": None,
+            "total_tokens": None,
+            "cost_usd": 0.0,
+            "metric_source": "local_fallback",
+        }
+        return result
+
     prompt = build_prompt(task, context)
     try:
         content = call_ollama(prompt)
     except LLMUnavailable as exc:
-        return deterministic_fallback(context, str(exc))
+        return fallback_with_metrics(deterministic_fallback(context, str(exc)))
     try:
         structured = json.loads(content)
     except json.JSONDecodeError as exc:
-        return deterministic_fallback(context, f"Invalid JSON from Ollama: {exc.msg}")
+        return fallback_with_metrics(deterministic_fallback(context, f"Invalid JSON from Ollama: {exc.msg}"))
     if not isinstance(structured, dict):
-        return deterministic_fallback(context, "Ollama response is not a JSON object")
+        return fallback_with_metrics(deterministic_fallback(context, "Ollama response is not a JSON object"))
     for key, expected_type in (
         ("summary", str),
         ("findings", list),
@@ -246,11 +300,12 @@ def generate_text(task: str, context: dict[str, Any]) -> dict[str, Any]:
         ("limitations", list),
     ):
         if not isinstance(structured.get(key), expected_type):
-            return deterministic_fallback(context, f"Ollama JSON is missing valid '{key}'")
+            return fallback_with_metrics(deterministic_fallback(context, f"Ollama JSON is missing valid '{key}'"))
     return {
         "status": "ok",
         "source": "ollama",
         "model": LLMSettings.from_environment().model,
         "content": structured,
         "limitations": ["LLM output is advisory and must be checked against backend metrics."],
+        "llm_metrics": get_last_call_metadata(),
     }

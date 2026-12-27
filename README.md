@@ -116,6 +116,39 @@ Tests use temporary databases, do not require Ollama, and do not write to the pr
 - There is no independent MQTT or real-time ingestion runtime yet.
 - AI output is advisory and must be checked against backend metrics.
 - When Ollama is unavailable, the fallback uses backend facts and templates.
+
+## Security layers
+
+SCEMS applies three local-demo security layers: (1) PBKDF2 password checks,
+short-lived signed tokens with unique `jti` values and server-side revocation;
+(2) role-based authorization on every protected endpoint; and (3) operational
+protection through failed-login lockout, security headers, audit-ready request
+boundaries, and session-scoped browser storage. Set `SCEMS_AUTH_SECRET` and
+override the demo passwords before any non-local deployment. A bearer token
+that is already stolen can still be used until expiry or revocation, so real
+deployment should add HTTPS, MFA and an external identity provider.
+
+### Local HTTPS and admin MFA
+
+Generate a local certificate and run the API over HTTPS:
+
+```powershell
+.\scripts\run_https.ps1
+```
+
+The demo endpoint is `https://127.0.0.1:8443`; a self-signed certificate warning
+is expected until the certificate is trusted locally.
+
+Generate a TOTP secret for the admin account, add it to an Authenticator app,
+then set it before starting the server:
+
+```powershell
+python scripts/setup_mfa.py
+$env:SCEMS_ADMIN_MFA_SECRET = '<secret printed by the script>'
+```
+
+When this variable is present, admin login requires the six-digit code. Viewer
+and operator login remain password-only for the local demo.
 - ROI is an estimate; tariff, operating cost, and alert-handling cost must be verified before real deployment.
 - Ground truth is for offline evaluation only and must not be used to create operational KPIs.
 - Official locked-test operational-incident metric: precision 81.63%, recall 100%, F1 89.89%, and 0.30 false alarms per room/week.
@@ -130,6 +163,24 @@ Tests use temporary databases, do not require Ollama, and do not write to the pr
 - [4. Testing and evaluation](docs/04_kiem_thu_va_danh_gia.md)
 - [5. AI, M7, M8 and M9](docs/05_AI_M7_M8_M9.md)
 - [6. Governance, ROI and traceability](docs/06_governance_ROI_truy_vet.md)
+- [Hồ sơ quản trị, AI và truy vết](docs/ho_so_quan_tri.md)
+- [Mô hình ROI](docs/roi.md)
+
+## Latest implementation notes
+
+- `AC_WASTE` and `LIGHT_WASTE` are detected whenever equipment is on while
+  occupancy is zero. `AFTER_HOURS` uses the operational window from 18:00 to
+  06:00, requires no schedule and zero occupancy, and persists for 40 minutes.
+- Non-OK sensor states (`MISSING`, `INVALID`, `STALE`, `OCCUPANCY_FAULT`) are
+  excluded from energy/occupancy KPIs and produce `SENSOR_FAULT` instead of a
+  false waste conclusion.
+- The local assistant supports Vietnamese/no-diacritic topic, building, room
+  and date recognition, backend-grounded answers, local Ollama fallback and
+  conversation scope carried in the dashboard session.
+- Current Dataset V1.0 evidence: 24,034.92 kWh consumed and 547.75 kWh of
+  estimated avoidable AC/lighting waste across the eight-week simulation.
+- The repository includes local HTTPS and admin TOTP-MFA setup scripts. HTTPS
+  certificates and MFA secrets are local-only and must never be committed.
 
 ## Contribution workflow
 

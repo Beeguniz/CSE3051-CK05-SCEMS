@@ -32,6 +32,7 @@ MIN_EVENT_MINUTES_BY_TYPE = {
     "LIGHT_WASTE": MIN_EVENT_MINUTES,
     "AFTER_HOURS": 40,
     "POWER_SPIKE": DEFAULT_MINUTES,
+    "SENSOR_FAULT": MIN_EVENT_MINUTES,
 }
 # Compatibility name: now a robust deviation multiplier, not installed-power ratio.
 POWER_SPIKE_FACTOR = DEFAULT_MULTIPLIER
@@ -41,6 +42,7 @@ VALID_EVENT_TYPES = {
     "LIGHT_WASTE",
     "AFTER_HOURS",
     "POWER_SPIKE",
+    "SENSOR_FAULT",
 }
 _DETECTION_CACHE_LOCK = RLock()
 
@@ -198,6 +200,17 @@ def _get_candidates(
 
     for row in rows:
 
+        if event_type == "SENSOR_FAULT":
+            detected = row["sensor_status"] != "OK"
+            estimated_kw = 0
+            if detected:
+                candidates.append({
+                    **row,
+                    "event_type": event_type,
+                    "estimated_waste_kw": estimated_kw,
+                })
+            continue
+
         if not _is_valid(row):
             continue
 
@@ -331,6 +344,7 @@ def group_waste_events(
                 "excess_energy_kwh": round(
                     waste_energy, 6
                 ),
+                "sensor_status": samples[0].get("sensor_status", "OK"),
             })
 
         for row in rows:
@@ -419,7 +433,12 @@ def detect_all_events(
     candidates = {event_type: [] for event_type in VALID_EVENT_TYPES}
 
     for row in rows:
-        if not _is_valid(row):
+        if row["sensor_status"] != "OK":
+            candidates["SENSOR_FAULT"].append({
+                **row,
+                "event_type": "SENSOR_FAULT",
+                "estimated_waste_kw": 0,
+            })
             continue
 
         checks = {
@@ -433,6 +452,7 @@ def detect_all_events(
             "LIGHT_WASTE": row["light_kw"] if checks["LIGHT_WASTE"] else 0,
             "AFTER_HOURS": 0,
             "POWER_SPIKE": 0,
+            "SENSOR_FAULT": 0,
         }
         for event_type, detected in checks.items():
             if detected:

@@ -14,7 +14,7 @@ import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
@@ -42,6 +42,20 @@ app = FastAPI(
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/dashboard", StaticFiles(directory=WEB_DIR, html=True), name="dashboard")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'"
+    )
+    return response
 
 
 @app.get("/", include_in_schema=False)
@@ -92,6 +106,8 @@ class ChatRequest(BaseModel):
     room_id: str | None = None
     week_start: str | None = None
     context_topics: list[str] = Field(default_factory=list, max_length=5)
+    context_building_id: str | None = None
+    context_room_id: str | None = None
 
 
 class RagRequest(BaseModel):
@@ -113,6 +129,7 @@ class AgentToolRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=200)
+    otp: str | None = Field(default=None, min_length=6, max_length=6)
 
 
 def _filters(start_time: str | None, end_time: str | None) -> dict[str, str | None]:
@@ -202,7 +219,19 @@ def login(payload: LoginRequest) -> dict[str, Any]:
     user = auth.authenticate(payload.username, payload.password)
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid username or password")
+    if auth.mfa_enabled(user["username"], user["role"]) and not auth.verify_totp(payload.otp or ""):
+        raise HTTPException(status_code=401, detail="MFA code required or invalid")
     return {"access_token": auth.create_access_token(user), "token_type": "bearer", "user": user}
+
+
+@app.post("/api/auth/logout")
+def logout(
+    credentials=Depends(auth.bearer),
+    user: dict[str, str] = Depends(auth.current_user),
+) -> dict[str, str]:
+    del credentials
+    auth.revoke_token(user.get("jti", ""))
+    return {"status": "logged_out"}
 
 
 @app.get("/api/auth/me")
@@ -491,11 +520,11 @@ def _fold_chat_text(question: str) -> str:
 
 
 CHAT_TOPIC_KEYWORDS_FOLDED = {
-    "energy": ("dien", "nang luong", "cong suat", "energy", "power", "kwh", "kw"),
-    "waste": ("lang phi", "bat thuong", "waste", "anomaly", "ac_waste", "light_waste", "after_hours", "power_spike", "kiem tra truoc"),
-    "occupancy": ("hien dien", "su dung phong", "occupancy", "phong hoc", "nguoi"),
-    "alerts": ("canh bao", "alert", "acknowledged", "resolved", "critical"),
-    "weekly": ("bao cao tuan", "tuan", "weekly report", "weekly"),
+    "energy": ("dien", "nang luong", "cong suat", "tieu thu", "su dung dien", "dung dien", "ton dien", "energy", "power", "kwh", "kw"),
+    "waste": ("lang phi", "hao phi", "bat thuong", "waste", "anomaly", "ac_waste", "light_waste", "after_hours", "power_spike", "sensor_fault", "loi cam bien", "kiem tra truoc"),
+    "occupancy": ("hien dien", "su dung phong", "occupancy", "phong hoc", "nguoi", "co nguoi", "vang nguoi"),
+    "alerts": ("canh bao", "bao dong", "alert", "acknowledged", "resolved", "critical"),
+    "weekly": ("bao cao tuan", "tong ket tuan", "tuan nay", "tuan truoc", "weekly report", "weekly"),
 }
 
 
@@ -533,7 +562,7 @@ def _building_from_question(question: str) -> str | None:
     code = re.search(r"\b(b00[1-3])\b", folded)
     if code:
         return code.group(1).upper()
-    letter = re.search(r"\btoa\s*([abc])\b", folded)
+    letter = re.search(r"\btoa\s*(?:nha\s*)?([abc])\b", folded)
     if letter:
         return {"a": "B001", "b": "B002", "c": "B003"}[letter.group(1)]
     return None
@@ -542,7 +571,7 @@ def _building_from_question(question: str) -> str | None:
 def _buildings_from_question(question: str) -> list[str]:
     folded = _fold_chat_text(question)
     codes = [code.upper() for code in re.findall(r"\b(b00[1-3])\b", folded)]
-    letters = re.findall(r"\btoa\s*([abc])\b", folded)
+    letters = re.findall(r"\btoa\s*(?:nha\s*)?([abc])\b", folded)
     codes.extend({"a": "B001", "b": "B002", "c": "B003"}[letter] for letter in letters)
     return list(dict.fromkeys(codes))
 
@@ -553,7 +582,7 @@ def _building_for_topic(question: str, topic: str, fallback: str | None = None) 
     mentions: list[tuple[int, str]] = []
     for match in re.finditer(r"\b(b00[1-3])\b", folded):
         mentions.append((match.start(), match.group(1).upper()))
-    for match in re.finditer(r"\btoa\s*([abc])\b", folded):
+    for match in re.finditer(r"\btoa\s*(?:nha\s*)?([abc])\b", folded):
         mentions.append((match.start(), {"a": "B001", "b": "B002", "c": "B003"}[match.group(1)]))
     if not mentions:
         return fallback
@@ -590,6 +619,28 @@ def _room_from_question(question: str) -> str | None:
 
 
 def _date_filters_from_question(question: str) -> dict[str, str | None]:
+    folded = _fold_chat_text(question)
+    today = date.today()
+    if "hom nay" in folded:
+        return {"start_time": f"{today.isoformat()}T00:00:00", "end_time": f"{today.isoformat()}T23:59:59.999999"}
+    if "hom qua" in folded:
+        previous = today - timedelta(days=1)
+        return {"start_time": f"{previous.isoformat()}T00:00:00", "end_time": f"{previous.isoformat()}T23:59:59.999999"}
+    match = re.search(r"(\d+)\s*ngay\s*(?:gan day|qua|vua qua)", folded)
+    if match:
+        days = max(1, min(int(match.group(1)), 90))
+        start = today - timedelta(days=days - 1)
+        return {"start_time": f"{start.isoformat()}T00:00:00", "end_time": f"{today.isoformat()}T23:59:59.999999"}
+    short_dates = re.findall(r"\b(\d{1,2})/(\d{1,2})(?:/(20\d{2}))?\b", question)
+    if short_dates:
+        parsed = []
+        for day, month, year in short_dates:
+            parsed.append(datetime(int(year or 2026), int(month), int(day)))
+        if len(parsed) >= 2:
+            end = parsed[1] + timedelta(days=1)
+            return {"start_time": f"{parsed[0].date().isoformat()}T00:00:00", "end_time": end.isoformat()}
+        value = parsed[0]
+        return {"start_time": f"{value.date().isoformat()}T00:00:00", "end_time": f"{value.date().isoformat()}T23:59:59.999999"}
     dates = re.findall(r"\b(20\d{2}-\d{2}-\d{2})\b", question)
     if len(dates) >= 2:
         # Query functions use a half-open interval [start, end), so a natural
@@ -614,6 +665,14 @@ def _legacy_chat_topic(question: str) -> str:
             "hiện diện, cảnh báo hoặc báo cáo tuần."
         ),
     )
+
+
+def _display_metric(value: Any, digits: int = 2) -> str:
+    if value is None:
+        return "chưa có dữ liệu"
+    if isinstance(value, (int, float)):
+        return f"{value:.{digits}f}"
+    return str(value)
 
 
 def _authoritative_chat_content(topic: str, context: dict[str, Any]) -> dict[str, Any]:
@@ -752,10 +811,27 @@ def assistant_chat(
             status_code=422,
             detail="Chatbot chi ho tro doc va phan tich; khong thuc hien thao tac xoa, ghi hoac dieu khien thiet bi.",
         )
-    topics = _chat_topics(payload.question, payload.context_topics)
+    try:
+        topics = _chat_topics(payload.question, payload.context_topics)
+    except HTTPException as error:
+        # Let the local planner classify natural phrasing that is outside the
+        # deterministic vocabulary, while keeping the answer bounded to the
+        # same five SCEMS topics.
+        planned = llm.plan_question(payload.question)
+        planned_topics = [
+            task["topic"] for task in planned.get("tasks", [])
+            if task.get("topic") in CHAT_TOPIC_KEYWORDS_FOLDED
+        ]
+        if not planned_topics:
+            raise error
+        topics = list(dict.fromkeys(planned_topics))
     topic = topics[0]
     mentioned_buildings = _buildings_from_question(payload.question)
-    building_id = payload.building_id or (mentioned_buildings[0] if mentioned_buildings else None)
+    building_id = (
+        payload.building_id
+        or (mentioned_buildings[0] if mentioned_buildings else None)
+        or payload.context_building_id
+    )
     waste_building_id = payload.building_id or _building_for_topic(
         payload.question, "waste", building_id
     )
@@ -771,7 +847,7 @@ def assistant_chat(
         if task.get("topic") == "waste" and task.get("building_ids"):
             waste_building_id = task["building_ids"][0]
             break
-    room_id = payload.room_id or _room_from_question(payload.question)
+    room_id = payload.room_id or _room_from_question(payload.question) or payload.context_room_id
     intent = _chat_intent(payload.question)
     inferred_dates = _date_filters_from_question(payload.question)
     filters = _filters(
@@ -910,6 +986,15 @@ def assistant_chat(
         content["findings"].append(
             f"Các chỉ số bất thường/lãng phí đã được lọc theo {building_id}."
         )
+    if topic == "energy" and isinstance(context.get("energy"), dict):
+        energy = context["energy"]
+        content["summary"] = (
+            f"Tổng điện năng: {_display_metric(energy.get('total_energy_kwh'))} kWh; "
+            f"công suất trung bình: {_display_metric(energy.get('average_power_kw'))} kW; "
+            f"công suất đỉnh: {_display_metric(energy.get('peak_power_kw'))} kW."
+        )
+        content["findings"] = [f"Số mẫu đo: {energy.get('total_readings', 0)}."]
+
     return {
         "status": result.get("status", "ok"),
         "source": result.get("source", "unknown"),
@@ -927,6 +1012,7 @@ def assistant_chat(
         },
         "answer": content,
         "backend_verified": True,
+        "llm_metrics": result.get("llm_metrics"),
         "limitations": result.get("limitations", content.get("limitations", [])),
     }
 

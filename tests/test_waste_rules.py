@@ -67,3 +67,23 @@ def test_after_hours_requires_defined_night_window(monkeypatch):
     monkeypatch.setattr(waste, 'is_spike', lambda row, multiplier: False)
 
     assert waste.detect_events('AFTER_HOURS') == []
+
+
+def test_sensor_fault_blocks_waste_inference_and_creates_fault_event(monkeypatch):
+    rows = [dict(room_id='A101', building_id='B001',
+                 timestamp=f'2026-11-09T00:{minute:02}:00+07:00',
+                 sensor_status='OCCUPANCY_FAULT', power_kw=4, occupancy_count=0,
+                 scheduled=1, ac_on=1, light_on=1,
+                 ac_kw=3, light_kw=.6, base_kw=.1, installed_total_kw=4.1)
+            for minute in (0, 5)]
+    monkeypatch.setattr(waste, 'get_sensor_data', lambda **kwargs: rows)
+    monkeypatch.setattr(waste, 'is_spike', lambda row, multiplier: False)
+
+    events = waste.detect_all_events()
+
+    assert events['AC_WASTE'] == []
+    assert events['LIGHT_WASTE'] == []
+    assert events['AFTER_HOURS'] == []
+    assert len(events['SENSOR_FAULT']) == 1
+    assert events['SENSOR_FAULT'][0]['duration_minutes'] == 10
+    assert events['SENSOR_FAULT'][0]['sensor_status'] == 'OCCUPANCY_FAULT'
