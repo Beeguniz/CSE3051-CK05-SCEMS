@@ -994,6 +994,15 @@ def assistant_chat(
             f"công suất đỉnh: {_display_metric(energy.get('peak_power_kw'))} kW."
         )
         content["findings"] = [f"Số mẫu đo: {energy.get('total_readings', 0)}."]
+        if isinstance(context.get("waste_by_building"), list) and context["waste_by_building"]:
+            top_waste = max(
+                context["waste_by_building"],
+                key=lambda item: float(item.get("estimated_waste_kwh") or 0),
+            )
+            content["summary"] += (
+                f" Highest waste building: {top_waste.get('building_id')} "
+                f"({top_waste.get('estimated_waste_kwh', 0)} kWh)."
+            )
         if "waste" in context and context.get("waste_building_id"):
             waste_total = context.get("waste", {}).get("TOTAL", {})
             content["summary"] += (
