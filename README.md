@@ -78,19 +78,42 @@ The assistant is read-only by default. Write actions require an allowlisted tool
 ## Main API endpoints
 
 ```text
+POST /api/auth/login
+POST /api/auth/logout
+GET  /api/auth/me
 GET  /api/buildings
+GET  /api/buildings/{building_id}
 GET  /api/energy/summary
 GET  /api/energy/daily
+GET  /api/energy/rooms
 GET  /api/energy/buildings
 GET  /api/occupancy/summary
 GET  /api/waste/summary
 GET  /api/waste/events
+GET  /api/waste/rooms
+GET  /api/waste/buildings
 GET  /api/alerts
 GET  /api/alerts/summary
+GET  /api/alerts/{alert_id}
+POST /api/alerts
+POST /api/alerts/sync-detected
+PATCH /api/alerts/{alert_id}/status
+PATCH /api/alerts/{alert_id}
 GET  /api/reports/weekly
+POST /api/automation/weekly-report
+GET  /api/assistant/status
+POST /api/assistant/chat
+POST /api/assistant/weekly-summary
+POST /api/assistant/alert-explanation
+POST /api/rag/query
+POST /api/agent/tool
 ```
 
-The Swagger page at `/docs` is the authoritative reference for request bodies, query parameters, and response contracts.
+Read-only endpoints are available to authenticated users according to role. Alert
+sync, alert mutations, automation and agent tools require `operator` or `admin`;
+agent write tools additionally require explicit confirmation. The Swagger page at
+`/docs` is the authoritative reference for request bodies, query parameters,
+status codes and response contracts.
 
 ## Quality checks
 
@@ -102,13 +125,36 @@ git diff --check
 git status --short
 ```
 
-Current repository test result:
+Tests use temporary databases, do not require Ollama, and do not write to the production database. Do not change existing tests only to make CI pass.
 
-```text
-114 passed, 1 warning
+### Test coverage
+
+The test suite covers the following areas:
+
+| Area | Covered behavior |
+|---|---|
+| Authentication | Login, invalid password, token validation, logout and role checks |
+| Authorization | Viewer blocked from operator/admin actions |
+| Buildings | Listing, detail lookup and unknown-building `404` |
+| Energy | Summary, daily, room/building scope, date filters and energy units |
+| Occupancy | Schedule matching, valid readings and utilization metrics |
+| Waste detection | AC/light waste, after-hours, power spike and event grouping |
+| Sensor faults | Non-OK sensor data does not become waste; `SENSOR_FAULT` is generated |
+| Alerts | CRUD, lifecycle, coalescing and idempotent detector synchronization |
+| Automation | Weekly report composition, retry and idempotency |
+| AI/RAG | Scope, backend facts, fallback, structured output and retrieval grounding |
+| Security | Agent allowlist, write confirmation, token expiry/revocation, MFA helpers and security headers |
+
+Run the complete suite:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Tests use temporary databases, do not require Ollama, and do not write to the production database. Do not change existing tests only to make CI pass.
+The CI workflow is the final source of truth for the pass count. A local run
+must use the pinned versions in `requirements-dev.txt`; in particular, keep
+Starlette/FastAPI compatible with the pinned `httpx` version used by
+`TestClient`.
 
 ## Data and limitations
 
